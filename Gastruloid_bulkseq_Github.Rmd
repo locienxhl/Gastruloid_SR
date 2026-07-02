@@ -1,0 +1,1764 @@
+---
+title: "Gastruloid_bulk_seq_Github"
+output: html_document
+date: "2026-07-02"
+---
+
+```{r all combined - both CTRL and D-gastruloids (DISS), all treatments}
+library(DESeq2)
+library(tidyverse)
+library(org.Mm.eg.db)
+library(ggplot2)
+library(apeglm)
+library(EnhancedVolcano)
+library(limma)
+library(pheatmap)
+library(GSVA)
+
+library(clusterProfiler)
+library(ReactomePA)
+library(enrichplot)
+library(AnnotationDbi)
+library(biomaRt)
+
+counts_raw <- read.delim("all_combined_counts.txt", comment.char = "#")
+counts <- counts_raw[, c("Geneid", grep("_sorted.bam", colnames(counts_raw), value = TRUE))]
+
+colnames(counts) <- gsub("_sorted.bam", "", colnames(counts))
+colnames(counts) <- gsub("alignment.", "", colnames(counts))
+colnames(counts)[1] <- "GeneID"
+
+rownames(counts) <- counts$GeneID
+counts <- counts[, -1]
+
+dim(counts)
+head(counts)
+
+## colData
+sample_info <- data.frame(
+  row.names = colnames(counts),
+  group = factor(rep(c("ctrl","diss"), each = 24)),
+  treatment = factor(rep(c("PBS", "rmRobo1","rmSlit2"), each = 8)),
+  gfp = factor(rep(rep(c("neg","pos"), each = 4), times = 6)),
+  batch = factor(rep(c("1","2","3","4"), times = 12)),
+  sorter = factor(rep(c("ross","sony","sony","sony"), times = 12))
+)
+
+#### Remove outlier, which is batch#1, regardless of treatment conditions ####
+keep_samples <- rownames(sample_info)[sample_info$batch != "1"]
+counts_filtered <- counts[, keep_samples]
+sample_info_filtered <- sample_info[keep_samples, ]
+
+keep_samples <- sample_info_filtered$treatment != "rmRobo1"
+
+# Filter both counts and sample_info
+counts_filtered <- counts_filtered[, keep_samples]
+sample_info_filtered <- sample_info_filtered[keep_samples, ]
+
+dds <- DESeqDataSetFromMatrix(countData = counts_filtered,
+                              colData = sample_info_filtered,
+                              design = ~ group + treatment + gfp + batch)
+
+
+## Pre-filtering
+smallestGroupSize <- 3
+keep <- rowSums(counts(dds) >= 10) >= smallestGroupSize
+dds <- dds[keep,]
+
+clean_ids <- sub("\\..*", "", rownames(dds))
+
+gene_symbols <- mapIds(
+  org.Mm.eg.db,
+  keys = clean_ids,
+  column = "SYMBOL",
+  keytype = "ENSEMBL",
+  multiVals = "first"
+)
+
+new_rownames <- gene_symbols[clean_ids]
+new_rownames <- make.unique(ifelse(is.na(new_rownames), clean_ids, new_rownames))
+
+rownames(dds) <- new_rownames
+
+vsd <- vst(dds, blind = FALSE)
+
+plotPCA(vsd, intgroup=c("treatment"))
+plotPCA(vsd, intgroup=c("batch"))
+plotPCA(vsd, intgroup=c("gfp"))
+plotPCA(vsd, intgroup=c("group"))
+
+mat <- assay(vsd)  
+mm <- model.matrix(~ group + gfp + treatment, data = colData(vsd)) 
+mat_corrected <- limma::removeBatchEffect(mat,
+                                           batch = vsd$batch,
+                                           design = mm)
+
+assay(vsd) <- mat_corrected
+
+plotPCA(vsd, intgroup=c("treatment"))
+plotPCA(vsd, intgroup=c("batch"))
+plotPCA(vsd, intgroup=c("gfp"))
+plotPCA(vsd, intgroup=c("group"))
+
+pca <- prcomp(t(assay(vsd)))
+pc1_loadings <- pca$rotation[, 1] 
+pc2_loadings <- pca$rotation[, 2]
+
+top_genes_pc1 <- names(sort(abs(pc1_loadings), decreasing = TRUE))[1:50]
+top_genes_pc2 <- names(sort(abs(pc2_loadings), decreasing = TRUE))[1:50]
+
+write.csv(top_genes_pc1, "all_PC1 genes_norobo1.csv")
+write.csv(top_genes_pc2, "all_PC2 genes_norobo1.csv")
+
+df <- data.frame(
+  expression = assay(vsd)["T", ],
+  gfp = colData(vsd)$gfp,
+  treatment = colData(vsd)$treatment
+)
+
+
+
+```  
+
+As intact CTRL gastruloids have already undergone symmetry breaking and established a polarized tissue organization prior to Slit2 treatment. In this context, the cellular interactions regulated by Slit2-Robo1 signaling may no longer represent a limiting factor for axis formation.
+In contrast, complete dissociation removes pre-existing tissue architecture and positional information, thereby creating a sensitized context in which mechanisms governing cellular reorganization become essential. We therefore view the dissociation/re-aggregation paradigm as an assay for testing the capacity of gastrulation-stage cells to re-establish AP patterning
+
+1. We found Slit2-Robo1 signaling between T+ and T- elevated in DISS/D-gastruloids
+2. We observed significant increase in polarization failure rate in DISS/D-gastruloids
+Therefore, for the rest of analysis, we focus on D-gastruloids/DISS samples only.
+
+To start with, we checked expression levels of T/Slit2/Robo1 in GFP+ vs GFP- in D-gastruloids (Figure.S3C), 
+1. To validate the T+/Slit2 and T-/Robo1+ expression pattern detected from scRNA seq data in PBS condition
+2. To check if rmSlit2 treatment alters the asymmetry expression of T/Slit2/Robo1 across GFP+ vs GFP-
+
+```{r D-gastruloid/DISS samples only}
+library(DESeq2)
+library(tidyverse)
+library(org.Mm.eg.db)
+library(ggplot2)
+library(apeglm)
+library(EnhancedVolcano)
+library(limma)
+
+library(clusterProfiler)
+library(AnnotationDbi)
+library(biomaRt)
+library(GSVA)
+library(GSEABase)
+library(ggrepel)
+
+gmt_file <- "HALLMARK_G2M_CHECKPOINT.v2025.1.Mm.gmt"
+g2mcp_set <- getGmt(gmt_file)
+
+gmt_file <- "HALLMARK_E2F_TARGETS.v2025.1.Mm.gmt"
+e2ftarget_set <- getGmt(gmt_file)
+
+g2mcp_list <- lapply(g2mcp_set, geneIds)
+names(g2mcp_list) <- names(g2mcp_set)
+
+e2ftarget_list <- lapply(e2ftarget_set, geneIds)
+names(e2ftarget_list) <- names(e2ftarget_set)
+
+
+
+mart <- useMart("ensembl", dataset = "mmusculus_gene_ensembl")
+
+diss_counts_raw <- read.delim("diss_combined_counts.txt", comment.char = "#")
+diss_counts <- diss_counts_raw[, c("Geneid", grep("_sorted.bam", colnames(diss_counts_raw), value = TRUE))]
+
+colnames(diss_counts) <- gsub("_sorted.bam", "", colnames(diss_counts))
+colnames(diss_counts) <- gsub("alignment.", "", colnames(diss_counts))
+colnames(diss_counts)[1] <- "GeneID"
+
+rownames(diss_counts) <- diss_counts$GeneID
+diss_counts <- diss_counts[, -1]
+
+dim(diss_counts)
+head(diss_counts)
+
+## colData
+diss_sample_info <- data.frame(
+  row.names = colnames(diss_counts),
+  group     = factor(rep("diss", 24)),
+  treatment = factor(rep(c("PBS","rmRobo1","rmSlit2"), each = 8),
+                     levels = c("PBS","rmRobo1","rmSlit2")),
+  gfp       = factor(rep(rep(c("neg","pos"), each = 4), times = 3),
+                     levels = c("neg","pos")),
+  batch     = factor(rep(c("1","2","3","4"), times = 6)),
+  sorter    = factor(rep(c("ross","sony","sony","sony"), times = 6))
+)
+
+
+# Step 1: Remove batch 1 (outlier) samples
+keep_samples <- rownames(diss_sample_info)[diss_sample_info$batch != "1"]
+diss_counts_filtered <- diss_counts[, keep_samples]
+diss_sample_info_filtered <- diss_sample_info[keep_samples, ]
+
+# Remove rmRobo1 samples
+## all manuscript bulk-seq analysis results and figures were generated with vst/vsd excluded rmRobo1.
+# --- drop rmRobo1 everywhere ---
+keep_samples <- diss_sample_info_filtered$treatment != "rmRobo1"
+
+
+
+# Filter count matrix and sample metadata
+diss_counts_filtered <- diss_counts_filtered[, keep_samples]
+diss_sample_info_filtered <- diss_sample_info_filtered [keep_samples, ]
+
+# Step 2: Build DESeqDataSet without batch 1
+diss_dds <- DESeqDataSetFromMatrix(countData = diss_counts_filtered,
+                                   colData = diss_sample_info_filtered,
+                                   design = ~ treatment + gfp + batch)
+
+
+## Pre-filtering
+smallestGroupSize <- 3
+keep <- rowSums(counts(diss_dds) >= 10) >= smallestGroupSize
+diss_dds <- diss_dds[keep,]
+
+clean_ids <- sub("\\..*", "", rownames(diss_dds))
+
+gene_symbols <- mapIds(
+  org.Mm.eg.db,
+  keys = clean_ids,
+  column = "SYMBOL",
+  keytype = "ENSEMBL",
+  multiVals = "first"
+)
+
+new_rownames <- gene_symbols[clean_ids]
+new_rownames <- make.unique(ifelse(is.na(new_rownames), clean_ids, new_rownames))
+
+rownames(diss_dds) <- new_rownames
+
+diss_vsd <- vst(diss_dds, blind = FALSE)
+
+plotPCA(diss_vsd, intgroup=c("treatment"))
+plotPCA(diss_vsd, intgroup=c("batch"))
+plotPCA(diss_vsd, intgroup=c("gfp"))
+
+### NEED BATCH CORRECTION
+#batch is regressed out
+#gfp and treatment effects are preserved in the corrected matrix
+#This ensures expression differences between GFP+ and GFP− are retained, but technical batch effects are removed
+
+mat <- assay(diss_vsd)  
+mm <- model.matrix(~ gfp + treatment, data = colData(diss_vsd)) 
+mat_corrected <- limma::removeBatchEffect(mat,
+                                           batch = diss_vsd$batch,
+                                           design = mm)
+
+# Replace assay with batch-corrected expression
+assay(diss_vsd) <- mat_corrected
+
+plotPCA(diss_vsd, intgroup=c("treatment"))
+plotPCA(diss_vsd, intgroup=c("batch"))
+plotPCA(diss_vsd, intgroup=c("gfp"))
+
+
+# Robo1, Slit2, T and Cdh2
+df <- data.frame(
+  expression = assay(diss_vsd)["Cdh2", ],
+  gfp = colData(diss_vsd)$gfp,
+  treatment = colData(diss_vsd)$treatment
+)
+
+ggplot(df, aes(x = gfp, y = expression, fill = treatment)) +
+  geom_boxplot(position = position_dodge(width = 0.75)) +
+  geom_jitter(
+    aes(color = treatment),
+    position = position_jitterdodge(jitter.width = 0.2, dodge.width = 0.75),
+    size = 2,
+    alpha = 0.7
+  ) +
+  theme_minimal() +
+  labs(y = "Expression", title = paste("Expression of Cdh2"))
+
+
+##### Proliferation Score ####
+
+diss_mat <- assay(diss_vsd)
+param_g2mcp <- ssgseaParam(
+  exprData = diss_mat, # Expression data
+  geneSets = g2mcp_list    
+)
+gsva_scores_g2mcp <- gsva(param = param_g2mcp)
+
+
+param_e2ftarget <- ssgseaParam(
+  exprData = diss_mat,
+  geneSets = e2ftarget_list
+)
+
+gsva_scores_e2ftarget <- gsva(param = param_e2ftarget)
+
+e2f_scores <- as.numeric(gsva_scores_e2ftarget)
+sample_names <- colnames(gsva_scores_e2ftarget)
+e2f_df <- data.frame(
+  Sample = sample_names,
+  E2F_Score = e2f_scores
+)
+
+e2f_df$treatment <- colData(diss_vsd)$treatment
+e2f_df$gfp <- colData(diss_vsd)$gfp
+
+
+g2mcp_scores <- as.numeric(gsva_scores_g2mcp)
+sample_names <- colnames(gsva_scores_g2mcp)
+g2mcp_df <- data.frame(
+  Sample = sample_names,
+  G2_Score = g2mcp_scores
+)
+
+g2mcp_df$treatment <- colData(diss_vsd)$treatment
+g2mcp_df$gfp <- colData(diss_vsd)$gfp
+
+save(diss_vsd, file = "diss_only_norobo1_vsd.RData", compress = FALSE)
+save(diss_dds, file = "diss_only_norobo1_dds.Rdata", compress = FALSE)
+
+
+```
+
+After subseting D-gastruloids/DISS samples out, next the analysis focus on cell-type specific responses to rmSLit2 compared to PBS. 
+
+Figure. S3E-I
+```{r curated migration genes used for heatmaps in this manuscript}
+migration_genes <- c("Cdh1","Cdh2","Wnk3", "Ctnna2", "Ctnnd2", "Efna5", "Fbn2", "Frem1", "Ltbp1", "Egflam", "Tnp1", "Cfap206", "Iqub", "Dnah6", "Ttc29", "Rsph4a", "Pldi", "Cfap52", "Ttll6", 
+"Dnah5", "Cfap298", "Cfap53", "Eno4", "Akap4", "Kif12")
+
+migration_genes2 <- c("Acta1", "Acta2", "Actb", "Actc1", "Actg1", "Amotl1", "Ate1", "Capn4", "Cdh1", "Cdh2", "Cdh5", "Cfl1", 
+"Col15a1", "Col18a1", "Csk", "Ctnb1", "Dag1", "Dsc2", "Efnb1", "Efnb2", "Enah", "Ephb1", "Fak", "Flnb", 
+"Fn1", "Gja1", "Gsn", "Hspg2", "Itga4", "Itga5", "Itga7", "Itgb1", "Itgb3", "Itgb8", "L1cam", "Lama2", 
+"Lama3", "Lama4", "Lama5", "Lamb1", "Lamb2", "Lamc1", "Myh10", "Myh6", "Myh9", "Pecam1", "Pfh2", "Pfn1", 
+"Ptk2", "Pxn", "Rap1b", "Rock2", "Sdc1", "Sdc4", "Tgfbr3", "Tln1", "Tnc", "Tns1", "Tpm2", "Vasp", "Vcam1", 
+"Vcl", "Zyx")
+
+##### Slit2-Robo1 downstream genes ###
+
+srpathway <- c("Slit2","Robo1","Abl1", "Cables", "Srgap2", "Dock1", "Pak1", "Rac1","Cdc42","Ctnnb1", "Cdh1", "Cdh2")
+```
+
+```{r DISS GFP+}
+##### Analysis in DISS GFP+ cells only
+diss_pos <- diss_dds[, diss_sample_info_filtered $gfp == "pos"]
+diss_pos$gfp <- droplevels(diss_pos$gfp)  # Optional cleanup
+# Set treatment reference (e.g., "pbs")
+diss_pos$treatment <- relevel(diss_pos$treatment, ref = "PBS")
+
+# Update DESeqDataSet with new design
+design(diss_pos) <- ~ treatment + batch
+
+diss_pos <- DESeq(diss_pos)  # raw counts only
+diss_pos_res_slit2 <- results(diss_pos, contrast = c("treatment", "rmSlit2", "PBS"))
+
+
+#resultsNames(diss_pos)
+
+### Slit2 vs PBS #####
+
+diss_pos_slit2_resLFC <- lfcShrink(diss_pos, coef="treatment_rmSlit2_vs_PBS", type="apeglm")
+
+diss_pos_slit2_resLFC_sig<- diss_pos_slit2_resLFC %>%
+  as.data.frame() %>%
+  filter(padj < 0.05 & abs(log2FoldChange) > 0.50)
+
+diss_pos_slit2_resLFC_sig_03 <- diss_pos_slit2_resLFC %>%
+  as.data.frame() %>%
+  filter(padj < 0.05 & abs(log2FoldChange) > 0.30)
+
+diss_pos_slit2_resLFC_sig <- diss_pos_slit2_resLFC_sig[order(diss_pos_slit2_resLFC_sig$log2FoldChange),]
+diss_pos_slit2_resLFC_sig_03 <- diss_pos_slit2_resLFC_sig_03[order(diss_pos_slit2_resLFC_sig_03$log2FoldChange),]
+
+write.csv(diss_pos_slit2_resLFC_sig_03, "DISS_GFPpos_slit2_vs_pbs_DEGs_norobo1_03.csv")
+### Tons of Hox gene were upregulated in Slit2 treated samples
+
+
+
+EnhancedVolcano(diss_pos_slit2_resLFC, lab = rownames(diss_pos_slit2_resLFC), x = "log2FoldChange", y = "padj", pCutoff = 0.05, FCcutoff = 0.5, title = "DISS T-GFP+: rmSlit2 vs PBS", titleLabSize = 16, subtitle ="Log2FC.cutoff = 0.5", legendLabSize  = 12, axisLabSize = 15, xlim = c(-1, 1.5))
+
+EnhancedVolcano(diss_pos_slit2_resLFC, lab = rownames(diss_pos_slit2_resLFC), x = "log2FoldChange", y = "padj", pCutoff = 0.05, FCcutoff = 0.3, title = "DISS T-GFP+: rmSlit2 vs PBS", titleLabSize = 16, subtitle ="Log2FC.cutoff = 0.3", legendLabSize  = 12, axisLabSize = 15, xlim = c(-1, 1.5))
+
+test <- diss_pos_slit2_resLFC[rownames(diss_pos_slit2_resLFC) != "Rps27",]
+EnhancedVolcano(test, lab = rownames(test), x = "log2FoldChange", y = "padj", pCutoff = 0.05, FCcutoff = 0.3, title = "DISS T-GFP+: rmSlit2 vs PBS", titleLabSize = 16, subtitle ="Log2FC.cutoff = 0.3", legendLabSize  = 12, axisLabSize = 15, xlim = c(-1, 1), ylim = c(0,9))
+
+ggsave(
+  filename = "Figure S3d.pdf",
+  plot = last_plot(),
+  bg = "transparent",
+  dpi = 600,
+  width = 7, height = 7,
+  device = "pdf"
+)
+
+up <- rownames(diss_pos_slit2_resLFC_sig_03[diss_pos_slit2_resLFC_sig_03$log2FoldChange >0,])
+down <- rownames(diss_pos_slit2_resLFC_sig_03[diss_pos_slit2_resLFC_sig_03$log2FoldChange <0,])
+
+
+# Map to Entrez IDs
+entrez_ids <- mapIds(org.Mm.eg.db,
+                     keys = up,# up or down
+                     column = "ENTREZID",
+                     keytype = "SYMBOL",
+                     multiVals = "first")
+
+# Drop NA values
+entrez_ids <- na.omit(entrez_ids)
+
+ego <- enrichGO(
+  gene = entrez_ids,
+  OrgDb = org.Mm.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP",  # Biological Process
+  pAdjustMethod = "BH",
+  pvalueCutoff = 0.05,
+  qvalueCutoff = 0.2,
+  readable = TRUE  # converts back to gene symbols
+)
+
+ego_df <- as.data.frame(ego)[1:15, ]
+
+dotplot(ego, showCategory = 10, title = "Biological Processes Enriched in rmSlit2-Treated GFP+")
+dotplot(ego, showCategory = 10, title = "Enriched Biological Processes")
+
+write.csv(as.data.frame(ego), "DISSgfp_pos_SlitvsPBS_down_norobo1_cutoff03.csv")
+
+tiff("DISS_pos_SlitvsPBS_GO_dotplot_down_norobo1_cutoff03.tiff", width = 1800, height = 1300, res = 300)
+dotplot(ego, showCategory = 10, title = "Enriched Biological Process")
+
+ggsave(
+  filename = "Figure S3e.pdf",
+  plot = last_plot(),
+  bg = "transparent",
+  dpi = 600,
+  width = 5.8, height = 4,
+  device = "pdf"
+)
+
+
+
+####### visualization ##########
+
+diss_pos_vsd <- vst(diss_pos, blind = FALSE)
+plotPCA(diss_pos_vsd, intgroup=c("treatment"))
+plotPCA(diss_pos_vsd, intgroup=c("batch"))
+
+# furhter batch effect correction by limma
+mat <- assay(diss_pos_vsd)
+mm <- model.matrix(~treatment, colData(diss_pos_vsd))
+#mat <- removeBatchEffect(diss_pos_vsd_mat, batch = diss_pos_vsd$batch, design = mm)
+#assay(diss_pos_vsd) <- mat
+
+
+mat_corrected <- limma::removeBatchEffect(
+  mat,
+  batch = diss_pos_vsd$batch,
+  design = mm
+)
+
+# Restore row/colnames if lost
+rownames(mat_corrected) <- rownames(mat)
+colnames(mat_corrected) <- colnames(mat)
+
+# Now safely assign back
+assay(diss_pos_vsd) <- mat_corrected
+
+
+plotPCA(diss_pos_vsd, intgroup = c("treatment"))
+
+## Extract gene along PC1
+#Identify genes that globally separate treatment groups (unsupervised)
+#Complement DE analysis with PCA loading-based ranking
+#Visualize or prioritize genes for heatmaps or biomarker discovery
+
+diss_pos_pca <- prcomp(t(assay(diss_pos_vsd)))  # make sure this is batch-corrected vst
+
+# PC1 loadings: how much each gene contributes to PC1
+diss_pos_pc1_loadings <- diss_pos_pca$rotation[, 1] 
+
+# Sort genes by absolute loading value (most impactful)
+top_genes_diss_pos_pc1 <- names(sort(abs(diss_pos_pc1_loadings), decreasing = TRUE))[1:50]
+
+
+write.csv(top_genes_diss_pos_pc1, "DISS_GFPpos_PC1 genes_norobo1.csv")
+
+
+
+###### curated list of migration genes ##############
+library(pheatmap)
+library(viridis)
+
+migration_genes <- c("Cdh1","Cdh2","Wnk3", "Ctnna2", "Ctnnd2", "Efna5", "Fbn2", "Frem1", "Ltbp1", "Egflam", "Tnp1", "Cfap206", "Iqub", "Dnah6", "Ttc29", "Rsph4a", "Pldi", "Cfap52", "Ttll6", 
+"Dnah5", "Cfap298", "Cfap53", "Eno4", "Akap4", "Kif12")
+
+migration_genes2 <- c("Acta1", "Acta2", "Actb", "Actc1", "Actg1", "Amotl1", "Ate1", "Capn4", "Cdh1", "Cdh2", "Cdh5", "Cfl1", 
+"Col15a1", "Col18a1", "Csk", "Ctnb1", "Dag1", "Dsc2", "Efnb1", "Efnb2", "Enah", "Ephb1", "Fak", "Flnb", 
+"Fn1", "Gja1", "Gsn", "Hspg2", "Itga4", "Itga5", "Itga7", "Itgb1", "Itgb3", "Itgb8", "L1cam", "Lama2", 
+"Lama3", "Lama4", "Lama5", "Lamb1", "Lamb2", "Lamc1", "Myh10", "Myh6", "Myh9", "Pecam1", "Pfh2", "Pfn1", 
+"Ptk2", "Pxn", "Rap1b", "Rock2", "Sdc1", "Sdc4", "Tgfbr3", "Tln1", "Tnc", "Tns1", "Tpm2", "Vasp", "Vcam1", 
+"Vcl", "Zyx")
+
+##### Slit2-Robo1 downstream genes ###
+
+srpathway <- c("Slit2","Robo1","Abl1", "Cables", "Srgap2", "Dock1", "Pak1", "Rac1","Cdc42","Ctnnb1", "Cdh1", "Cdh2")
+
+# Make sure gene symbols are in rownames
+mig_list <- migration_genes[migration_genes %in% rownames(diss_pos_vsd)]
+mig_list2 <- migration_genes2[migration_genes2 %in% rownames(diss_pos_vsd)]
+srpathway_list <- srpathway[srpathway %in% rownames(diss_pos_vsd)]
+
+
+######## Extract expression matrix of Slit2-Robo1 signaling pathway genes
+diss_pos_sr_expmat <- assay(diss_pos_vsd)[srpathway_list, ]
+diss_pos_sr_expmat_scaled <- t(scale(t(diss_pos_sr_expmat))) 
+write.csv(diss_pos_sr_expmat, "DISS_GFP_slitrobo_expmat_norobo1.csv")
+write.csv(diss_pos_sr_expmat_scaled, "DISS_GFP_slitrobo_expmat_scaled_norobo1.csv")
+########
+
+# Subset vst expression
+diss_pos_mig_expmat <- assay(diss_pos_vsd)[mig_list, ]
+#diss_pos_mig_expmat <- assay(diss_pos_vsd)[mig_list2, ]
+
+diss_pos_mig_expmat_scaled <- t(scale(t(diss_pos_mig_expmat))) 
+
+annotation_col <- data.frame(
+  treatment = colData(diss_pos_vsd)$treatment
+)
+rownames(annotation_col) <- colnames(diss_pos_vsd)
+
+new_sample_names <- c(
+ "PBS-2", "PBS-3", "PBS-4",
+ "rmSlit2-2", "rmSlit2-3", "rmSlit2-4"
+)
+
+# Sort sample columns by treatment
+treatment_order <- order(colData(diss_pos_vsd)$treatment)
+diss_pos_mig_expmat_sorted <- diss_pos_mig_expmat_scaled [, treatment_order]
+annotation_sorted <- annotation_col[treatment_order, , drop = FALSE]
+
+
+colnames(diss_pos_mig_expmat_sorted) <- new_sample_names
+rownames(annotation_col) <- new_sample_names
+annotation_col$treatment <- factor(annotation_col$treatment)
+
+
+pheatmap(diss_pos_mig_expmat_sorted,
+         cluster_rows = TRUE,
+         cluster_cols = FALSE,
+         annotation_col = annotation_col,
+         scale = "none",  # already scaled manually
+         color = viridis(100, option = "A"),
+         fontsize_row = 10,
+         fontsize_col = 8,
+         main = "Migration Gene Expression")
+
+expr_flipped <- t(diss_pos_mig_expmat_sorted)  # Now rows = samples, columns = genes
+annotation_row <- annotation_col  # annotations now go on rows
+
+#tiff("diss_pos_migration_heatmap2.tiff", width = 3000, height = 1000, res = 300)
+pheatmap(expr_flipped,
+         annotation_row = annotation_row,
+         cluster_cols = TRUE,       # cluster genes
+         cluster_rows = FALSE,      # don't cluster samples if ordered
+         show_rownames = FALSE,
+         color = viridis(100, option = "A"),
+         main = "Migratoin Gene- DISS T-GFP+",
+        fontsize_main = 12,
+         scale = "none")
+#dev.off()
+
+###### pathway genes but average expresion - heatmap ###########
+# Expression matrix and metadata
+expr_mat <- t(scale(t(assay(diss_pos_vsd)[mig_list2, ])))  # z-score by gene
+# nig_list, mig_list2, srpathway_list
+meta <- colData(diss_pos_vsd)
+
+# Convert to data frame and merge
+expr_df <- as.data.frame(t(expr_mat))  # samples × genes
+expr_df$treatment <- meta$treatment
+
+# Compute mean per treatment (wide format preserved)
+mean_expr <- expr_df %>%
+  group_by(treatment) %>%
+  summarise(across(where(is.numeric), mean)) %>%
+  column_to_rownames("treatment") %>%
+  t()  # genes × treatments
+
+# Optional: clean treatment labels if needed
+colnames(mean_expr) <- c("PBS", "rmSlit2")
+
+# Optional: annotate columns
+annotation_col <- data.frame(
+  Treatment = colnames(mean_expr)
+)
+rownames(annotation_col) <- colnames(mean_expr)
+
+mean_expr_flipped <- t(mean_expr)
+
+# Heatmap plot
+
+#tiff("diss_pos_migration_heatmap_mean2.tiff", width = 3000, height = 1000, res = 300)
+#tiff("diss_pos_migration_heatmap_mean1.tiff", width = 2000, height = 1000, res = 300)
+#tiff("diss_pos_srpathway_heatmap_mean.tiff", width = 3300, height = 1000, res = 300)
+pdf("Figure S3g.pdf", width = 10.3, height = 3.6) 
+pheatmap(mean_expr_flipped,
+         cluster_rows = FALSE,      # don't cluster treatments if order matters
+         cluster_cols = TRUE,       # cluster genes
+         annotation_row = annotation_col,  # treatments as annotation
+         color = viridis(100, option = "A"),
+         scale = "none",
+         fontsize_row = 10,
+         fontsize_col = 10,
+         fontsize_main = 2,
+         angle_col = 90,            # rotate gene labels
+         main = "Averaged Migration Gene Expression (DISS GFP+)")
+         #main = "Averaged Slit2-Robo1 Target Gene Expression (DISS GFP+)")
+dev.off()
+
+
+
+##### Correlation Between Robo1 and Migration Genes ####
+
+diss_pos_mat <- assay(diss_pos_vsd)
+
+robo1_expr_pos <- diss_pos_mat["Robo1",]
+slit2_expr_pos <- diss_pos_mat["Slit2",]
+# Compute correlation between Map3k5 and each migration gene
+b <- unique(c(mig_list, mig_list2))
+cor_values_pos <- sapply(b, function(gene) {
+  cor(robo1_expr_pos, diss_pos_mat[gene, ], method = "pearson")
+  #cor(slit2_expr_pos, diss_pos_mat[gene, ], method = "pearson")
+})
+
+#tiff("miggenes_corr_robo1_diss_pos.tiff", width = 3600, height = 1000, res = 300)
+barplot(cor_values_pos,
+        las = 2,
+        col = "steelblue",
+        cex.names = 0.8, 
+        main = "Correlation with Robo1 Expression - DISS T/Bra-GFP+",
+        ylab = "Pearson Correlation",
+        ylim = c(-1, 1))
+
+
+
+# Create a data frame to hold results
+cor_results_pos <- data.frame(
+  Gene = b,
+  Correlation = NA,
+  P_value = NA
+)
+
+
+# Loop through genes and compute correlation
+for (i in seq_along(b)) {
+  gene <- b[i]
+  test <- cor.test(robo1_expr_pos, diss_pos_mat[gene, ], method = "pearson")
+  cor_results_pos$Correlation[i] <- test$estimate
+  cor_results_pos$P_value[i] <- test$p.value
+}
+
+# Filter for significant correlations
+sig_cor_results_pos <- subset(cor_results_pos, P_value < 0.05)
+
+tiff("sig_miggenes_corr_robo1_diss_pos_norobo1.tiff", width = 1800, height = 1000, res = 300)
+pdf("Figure S3h.pdf", width = 5.5, height = 3)
+barplot(sig_cor_results_pos$Correlation,
+        names.arg = sig_cor_results_pos$Gene,
+        las = 2,
+        col = "skyblue",
+        cex.names = 0.8, 
+        cex.main = 1.0,
+        main = "Migration Genes Correlated with Robo1 (p<0.05) in DISS T-GFP+",
+        ylab = "Pearson Correlation",
+        ylim = c(-1, 1))
+
+
+
+save(diss_pos_vsd, "DISS_GFPpos_vsd_norobo.RData", compress = FALSE)
+
+```
+
+```{r DISS GFP+, proliferation}
+library(GSVA)
+library(GSEABase)
+
+gmt_file <- "HALLMARK_G2M_CHECKPOINT.v2025.1.Mm.gmt"
+g2mcp_set <- getGmt(gmt_file)
+
+gmt_file <- "HALLMARK_E2F_TARGETS.v2025.1.Mm.gmt"
+e2ftarget_set <- getGmt(gmt_file)
+
+g2mcp_list <- lapply(g2mcp_set, geneIds)
+names(g2mcp_list) <- names(g2mcp_set)
+
+e2ftarget_list <- lapply(e2ftarget_set, geneIds)
+names(e2ftarget_list) <- names(e2ftarget_set)
+
+param_g2mcp <- ssgseaParam(
+  exprData = diss_pos_mat, # Expression data
+  geneSets = g2mcp_list    # List of gene sets
+  # No kcdf or abs.ranking here, as they cause "unused arguments" error
+)
+
+pos_gsva_scores_g2mcp <- gsva(param = param_g2mcp)
+
+# Do the same for E2F Targets
+param_e2ftarget <- ssgseaParam(
+  exprData = diss_pos_mat,
+  geneSets = e2ftarget_list
+  # No kcdf or abs.ranking here
+)
+
+pos_gsva_scores_e2ftarget <- gsva(param = param_e2ftarget)
+
+dim(pos_gsva_scores_e2ftarget)
+#head(pos_gsva_scores_e2ftarget)
+
+
+pos_e2f_scores <- as.numeric(pos_gsva_scores_e2ftarget)
+sample_names <- colnames(pos_gsva_scores_e2ftarget)
+pos_e2f_df <- data.frame(
+  Sample = sample_names,
+  E2F_Score = pos_e2f_scores
+)
+
+pos_e2f_df$treatment <- colData(diss_pos)$treatment
+pos_e2f_df$gfp <- colData(diss_pos)$gfp
+
+a<- ggplot(pos_e2f_df, aes(x = treatment, y = E2F_Score, fill = treatment)) +
+  geom_boxplot(alpha = 0.6) +
+  geom_jitter(width = 0.2, shape = 21, size = 2) +
+  facet_wrap(~ gfp) +
+  theme_minimal() +
+  labs(
+    title = "E2F Target Enrichment Scores (ssGSEA) in DISS GFP+",
+    y = "Enrichment Score",
+    x = "Treatment"
+  )+ theme(
+    plot.title = element_text(size = 10),
+    axis.title.x = element_text(size = 10),    # X axis label size
+    axis.title.y = element_text(size = 10)
+  )
+
+
+pos_g2mcp_scores <- as.numeric(pos_gsva_scores_g2mcp)
+sample_names <- colnames(pos_gsva_scores_g2mcp)
+pos_g2mcp_df <- data.frame(
+  Sample = sample_names,
+  G2_Score = pos_g2mcp_scores
+)
+
+pos_g2mcp_df$treatment <- colData(diss_pos)$treatment
+pos_g2mcp_df$gfp <- colData(diss_pos)$gfp
+
+
+```
+
+We mainly focus on GFP- cells because Robo1 receptor is preferentially expressed in GFP- cells. While treating rmSlit2, GFP- cells should be the key player that contribute to the elevated polarization failure rate.
+
+Figure 3F-J
+```{r DISS GFP-}
+##### Analysis in DISS GFP- cells only #####
+diss_neg <- diss_dds[,diss_sample_info_filtered$gfp == "neg"]
+diss_neg$gfp <- droplevels(diss_neg$gfp)
+
+# Set treatment reference (e.g., "pbs")
+diss_neg$treatment <- relevel(diss_neg$treatment, ref = "PBS")
+
+# Update DESeqDataSet with new design
+design(diss_neg) <- ~ treatment + batch
+
+diss_neg <- DESeq(diss_neg)  # raw counts only
+diss_neg_res_slit2 <- results(diss_neg, contrast = c("treatment", "rmSlit2", "PBS"))
+
+
+
+#### Slit2 vs PBS #####
+
+diss_neg_slit2_resLFC <- lfcShrink(diss_neg, coef="treatment_rmSlit2_vs_PBS", type="apeglm")
+
+diss_neg_slit2_resLFC_sig<- diss_neg_slit2_resLFC %>%
+  as.data.frame() %>%
+  filter(padj < 0.05 & abs(log2FoldChange) > 0.50)
+
+
+diss_neg_slit2_resLFC_sig <- diss_neg_slit2_resLFC_sig[order(diss_neg_slit2_resLFC_sig$log2FoldChange),]
+
+
+write.csv(diss_neg_slit2_resLFC_sig, "DISS_GFPneg_slit2_vs_pbs_DEGs_norobo1.csv")
+
+
+#tiff("DISS_neg_SlitvsPBS_volcano.tiff", width = 2000, height = 2000, res = 300)
+EnhancedVolcano(diss_neg_slit2_resLFC, lab = rownames(diss_neg_slit2_resLFC), x = "log2FoldChange", y = "padj", pCutoff = 0.05, FCcutoff = 0.5, title = "DISS T/Bra-GFP-: rmSlit2 vs PBS", titleLabSize = 16, subtitle ="Log2FC.cutoff = 0.5", legendLabSize  = 12, axisLabSize = 15, xlim = c(-1, 1.5), ylim = c(0,10))
+
+
+up <- rownames(diss_neg_slit2_resLFC_sig_cutoff03[diss_neg_slit2_resLFC_sig_cutoff03$log2FoldChange >0,])
+down <- rownames(diss_neg_slit2_resLFC_sig_cutoff03[diss_neg_slit2_resLFC_sig_cutoff03$log2FoldChange <0,])
+
+
+diss_neg_slit2_resLFC_cutoff03<- diss_neg_slit2_resLFC %>%
+  as.data.frame() %>%
+  filter(padj < 0.05 & abs(log2FoldChange) > 0.30)
+
+diss_neg_slit2_resLFC_cutoff03 <- diss_neg_slit2_resLFC_cutoff03[order(diss_neg_slit2_resLFC_cutoff03$log2FoldChange, decreasing = TRUE),]
+
+write.csv(diss_neg_slit2_resLFC_cutoff03, "DISS_GFPneg_slit2_vs_pbs_DEGs_norobo1_cutoff03.csv")
+
+tiff("DISS_neg_SlitvsPBS_volcano_cutoff03.tiff", width = 1800, height = 3600, res = 300)
+pdf("DISS_neg_SlitvsPBS_volcano_cutoff03.tiff", width = 1800, height = 3600)
+#EnhancedVolcano(diss_neg_slit2_resLFC, lab = rownames(diss_neg_slit2_resLFC), x = "log2FoldChange", y = "padj", pCutoff = 0.05, FCcutoff = 0.3, title = "DISS T/Bra-GFP-: rmSlit2 vs PBS", titleLabSize = 16, subtitle ="Log2FC.cutoff = 0.3", legendLabSize  = 12, axisLabSize = 15, xlim = c(-1, 1.5), ylim = c(0,10), selectLab = c("Axin2","Cer1", "Gata4"))
+
+EnhancedVolcano(diss_neg_slit2_resLFC, lab = rownames(diss_neg_slit2_resLFC), x = "log2FoldChange", y = "padj", pCutoff = 0.05, FCcutoff = 0.3, title = "DISS T-GFP-: rmSlit2 vs PBS", titleLabSize = 16, subtitle ="Log2FC.cutoff = 0.3", legendLabSize  = 12, axisLabSize = 15, xlim = c(-1, 1.1), ylim = c(0,7.5))
+
+
+up_03 <- rownames(diss_neg_slit2_resLFC_cutoff03[diss_neg_slit2_resLFC_cutoff03$log2FoldChange >0,])
+down_03 <- rownames(diss_neg_slit2_resLFC_cutoff03[diss_neg_slit2_resLFC_cutoff03$log2FoldChange <0,])
+
+
+entrez_ids <- mapIds(org.Mm.eg.db,
+                     keys = down_03, # down_03
+                     column = "ENTREZID",
+                     keytype = "SYMBOL",
+                     multiVals = "first")
+
+# Drop NA values
+entrez_ids <- na.omit(entrez_ids)
+
+ego <- enrichGO(
+  gene = entrez_ids,
+  OrgDb = org.Mm.eg.db,
+  keyType = "ENTREZID",
+  ont = "BP",  # Biological Process
+  pAdjustMethod = "BH",
+  pvalueCutoff = 0.05,
+  qvalueCutoff = 0.2,
+  readable = TRUE  # converts back to gene symbols
+)
+
+
+ego_df <- as.data.frame(ego)[1:10, ]
+tiff("DISS_neg_SlitvsPBS_GO_dotplot_down_cutoff03_norobo1.tiff", width = 1800, height = 1400, res = 300)
+dotplot(ego, showCategory = 10, title = "Enriched Biological Process")
+
+ggsave(
+  filename = "Figure S3c.pdf",
+  plot = last_plot(),
+  bg = "transparent",
+  dpi = 600,
+  width = 5.5, height = 4.5,
+  device = "pdf"
+)
+
+write.csv(as.data.frame(ego), "DISSgfp_neg_SlitvsPBS_down_BP_cutoff03_norobo1_.csv")
+
+
+#############
+
+#### Visualization ####
+
+
+diss_neg_vsd <- vst(diss_neg, blind = FALSE)
+plotPCA(diss_neg_vsd, intgroup=c("treatment"))
+plotPCA(diss_neg_vsd, intgroup=c("batch"))
+
+
+mat2 <- assay(diss_neg_vsd)
+mm2 <- model.matrix(~treatment, colData(diss_neg_vsd))
+mat2 <- removeBatchEffect(mat2, batch = diss_neg_vsd$batch, design = mm2)
+assay(diss_neg_vsd) <- mat2
+plotPCA(diss_neg_vsd, intgroup = c("treatment"))
+
+## Extract gene along PC1
+diss_neg_pca <- prcomp(t(assay(diss_neg_vsd))) 
+diss_neg_pc1_loadings <- diss_neg_pca$rotation[, 1] 
+top_genes_diss_neg_pc1 <- names(sort(abs(diss_neg_pc1_loadings), decreasing = TRUE))[1:50]
+
+write.csv(top_genes_diss_neg_pc1, "DISS_GFPneg_PC1 genes_norobo1.csv")
+
+
+
+#### Generate heatmap showing expression level of identified dysregulated genes ####
+
+up <- rownames(diss_neg_slit2_resLFC_sig[diss_neg_slit2_resLFC_sig$log2FoldChange >0,])
+down <- rownames(diss_neg_slit2_resLFC_sig[diss_neg_slit2_resLFC_sig$log2FoldChange <0,])
+
+up_03_top10 <- rownames(diss_neg_slit2_resLFC_cutoff03[1:10,])
+down_03_top10 <- tail(rownames(diss_neg_slit2_resLFC_cutoff03), 10)
+up_03 <- rownames(diss_neg_slit2_resLFC_cutoff03[diss_neg_slit2_resLFC_cutoff03$log2FoldChange >0,])
+down_03 <- rownames(diss_neg_slit2_resLFC_cutoff03[diss_neg_slit2_resLFC_cutoff03$log2FoldChange <0,])
+
+
+
+# Extract expression matrix for those genes
+down_present <- down[down %in% rownames(diss_pos_vsd)]
+mat <- assay(diss_neg_vsd)[down_03_top10, ]
+
+# Z-score across samples
+ mat_scaled <- t(scale(t(mat)))
+
+annotation_col <- data.frame(
+#  group = colData(diss_pos_vsd)$group,         # e.g., "DISS" or "CTRL"
+  treatment = colData(diss_neg_vsd)$treatment, # e.g., "PBS", "Slit2", "Robo1"
+  gfp = colData(diss_neg_vsd)$gfp
+)
+rownames(annotation_col) <- colnames(diss_neg_vsd)
+
+rownames(annotation_col) <- gsub("^diss_", "", rownames(annotation_col))  # remove "diss_" prefix
+rownames(annotation_col) <- gsub("pos_", "", rownames(annotation_col))   # remove "pos_" prefix
+colnames(mat_scaled) <- rownames(annotation_col)
+
+tiff("Heatmap_downregulateDEG_slitvspbs_diss_neg_top10.tiff", width = 2700, height = 1000, res = 300)
+pheatmap(mat_scaled,
+         annotation_col = annotation_col,
+         cluster_rows = TRUE,
+         cluster_cols = FALSE,
+         color = viridis::viridis(100),
+         scale = "none",  # already scaled
+         show_colnames = FALSE,
+         main = "Slit2-Induced Top10 Downregulated Genes in DISS GFP- Cells")
+dev.off()
+
+
+
+
+######## Extract expression matrix of Slit2-Robo1 signaling pathway genes
+diss_neg_sr_expmat <- assay(diss_neg_vsd)[srpathway_list, ]
+diss_neg_sr_expmat_scaled <- t(scale(t(diss_neg_sr_expmat))) 
+write.csv(diss_neg_sr_expmat, "DISS_GFPneg_slitrobo_expmat_norobo1.csv")
+write.csv(diss_neg_sr_expmat_scaled, "DISS_GFPneg_slitrobo_expmat_scaled_norobo1.csv")
+########
+
+
+
+
+##### migration heatmap #########
+# mig_list, mig_list2, srpathway_list
+diss_neg_mig_expmat <- assay(diss_neg_vsd)[mig_list, ]
+#diss_neg_mig_expmat <- assay(diss_neg_vsd)[mig_list2, ]
+#diss_neg_mig_expmat <- assay(diss_neg_vsd)[srpathway_list, ]
+
+diss_neg_mig_expmat_scaled <- t(scale(t(diss_neg_mig_expmat))) 
+
+annotation_col <- data.frame(
+  treatment = colData(diss_neg_vsd)$treatment
+)
+rownames(annotation_col) <- colnames(diss_neg_vsd)
+
+new_sample_names <- c(
+   "PBS-2", "PBS-3", "PBS-4",
+  "Slit2-2", "Slit2-3", "Slit2-4"
+)
+
+
+# Sort sample columns by treatment
+treatment_order <- order(colData(diss_neg_vsd)$treatment)
+diss_neg_mig_expmat_sorted <- diss_neg_mig_expmat_scaled [, treatment_order]
+annotation_sorted <- annotation_col[treatment_order, , drop = FALSE]
+
+
+colnames(diss_neg_mig_expmat_sorted) <- new_sample_names
+rownames(annotation_col) <- new_sample_names
+annotation_col$treatment <- factor(annotation_col$treatment)
+
+
+pheatmap(diss_neg_mig_expmat_sorted,
+         cluster_rows = TRUE,
+         cluster_cols = FALSE,
+         annotation_col = annotation_col,
+         scale = "none",  # already scaled manually
+         color = viridis(100, option = "A"),
+         fontsize_row = 10,
+         fontsize_col = 8,
+         main = "Slit2-Robo1 Target Gene Expression in T-GFP- cells")
+
+
+expr_flipped <- t(diss_neg_mig_expmat_sorted)  
+annotation_row <- annotation_col
+
+#tiff("Slit2_Robo1_known_downstream_genes_diss_gfpneg.tiff", width = 3200, height = 2400, res = 600)
+pheatmap(expr_flipped,
+         annotation_row = annotation_row,
+         cluster_cols = TRUE,       # cluster genes
+         cluster_rows = FALSE,      # don't cluster samples if ordered
+         color = viridis(100, option = "A"),
+         main = "Slit2-Robo1 Signaling - DISS T-GFP-",
+         fontsize_main = 12,
+         scale = "none")
+#dev.off()
+
+
+
+
+
+###### pathway genes but average expresion - heatmap ###########
+# Expression matrix and metadata
+expr_mat <- t(scale(t(assay(diss_neg_vsd)[mig_list2, ])))  # z-score by gene
+expr_mat <- t(scale(t(assay(diss_neg_vsd)[srpathway_list, ])))  # z-score by gene
+meta <- colData(diss_neg_vsd)
+
+# Convert to data frame and merge
+expr_df <- as.data.frame(t(expr_mat))  # samples × genes
+expr_df$treatment <- meta$treatment
+
+# Compute mean per treatment (wide format preserved)
+mean_expr <- expr_df %>%
+  group_by(treatment) %>%
+  summarise(across(where(is.numeric), mean)) %>%
+  column_to_rownames("treatment") %>%
+  t()  # genes × treatments
+
+# Optional: clean treatment labels if needed
+colnames(mean_expr) <- c("PBS", "rmSlit2")
+
+# Optional: annotate columns
+annotation_col <- data.frame(
+  Treatment = colnames(mean_expr)
+)
+rownames(annotation_col) <- colnames(mean_expr)
+
+mean_expr_flipped <- t(mean_expr)
+
+# Heatmap plot
+#tiff("diss_neg_srpathway_mean2.tiff", width = 2000, height = 1000, res = 300)
+#pheatmap(mean_expr,
+#         cluster_rows = TRUE,       # cluster genes
+#         cluster_cols = FALSE,      # keep PBS–Robo1–Slit2 order
+#         annotation_col = annotation_col,
+#         color = viridis(100, option = "A"),
+#         scale = "none",            # already z-scored before averaging
+#         fontsize_row = 10,
+#         fontsize_col = 10,
+#         fontsize_main = 4,
+#         angle_col = 45,
+#         main = "Averaged Slit2-Robo1 Target Gene Expression (DISS GFP-)")
+#dev.off()
+
+
+#tiff("diss_neg_migration_heatmap_mean2_norobo1.tiff", width = 3000, height = 1000, res = 300)
+tiff("diss_neg_srpathway_mean_norobo1.tiff", width = 2200, height = 1000, res = 300)
+#tiff("diss_neg_smigration_heatmap_mean_norobo1.tiff", width = 2200, height = 1000, res = 300)
+a <- pheatmap(mean_expr_flipped,
+         cluster_rows = FALSE,      # don't cluster treatments if order matters
+         cluster_cols = TRUE,       # cluster genes
+         annotation_row = annotation_col,  # treatments as annotation
+         color = viridis(100, option = "A"),
+         scale = "none",
+         fontsize_row = 10,
+         fontsize_col = 10,
+         fontsize_main = 2,
+         angle_col = 90,            # rotate gene labels
+         main = "Averaged Migration Gene Expression (DISS GFP-)")
+#main = "Slit2-Robo1 Target Gene Expression in T-GFP- cells")
+dev.off()
+
+
+
+
+
+
+##### Correlation Between Robo1 and Migration Genes ####
+
+
+diss_neg_mat <- assay(diss_neg_vsd)
+
+robo1_expr <- diss_neg_mat["Robo1",]
+# Compute correlation between Map3k5 and each migration gene
+b <- unique(c(mig_list, mig_list2))
+cor_values_neg <- sapply(b, function(gene) {
+  cor(robo1_expr, diss_neg_mat[gene, ], method = "pearson")
+})
+
+#tiff("miggenes_corr_robo1_diss_neg.tiff", width = 4000, height = 1000, res = 300)
+barplot(cor_values_neg,
+        las = 2,
+        col = "steelblue",
+        cex.names = 0.8, 
+        main = "Correlation with Robo1 Expression - DISS T/Bra-GFP-",
+        ylab = "Pearson Correlation",
+        ylim = c(-1, 1))
+
+
+
+# Create a data frame to hold results
+cor_results <- data.frame(
+  Gene = b,
+  Correlation = NA,
+  P_value = NA
+)
+
+
+# Loop through genes and compute correlation
+for (i in seq_along(b)) {
+  gene <- b[i]
+  test <- cor.test(map3k5_expr, diss_neg_mat[gene, ], method = "pearson")
+  cor_results$Correlation[i] <- test$estimate
+  cor_results$P_value[i] <- test$p.value
+}
+
+# Filter for significant correlations
+sig_cor_results <- subset(cor_results, P_value < 0.05)
+
+tiff("sig_miggenes_corr_robo1_diss_neg_norobo1.tiff", width = 2000, height = 1000, res = 300)
+barplot(sig_cor_results$Correlation,
+        names.arg = sig_cor_results$Gene,
+        las = 2,
+        col = "skyblue",
+        cex.names = 0.8, 
+        cex.main = 1.0,
+        main = "Migration Genes Correlated with Robo1 (p<0.05) in DISS T-GFP-",
+        ylab = "Pearson Correlation",
+        ylim = c(-1, 1))
+
+
+# test interaction (e.g., slit2 effect differs between GFP+ and GFP−)
+
+saveRDS(diss_neg_vsd, "DISS_GFPneg_vsd_norobo1.RData", compress = FALSE)
+
+
+
+
+##### Correlation between Robo1 and candidate amplified adhesion genes ######
+
+diss_neg_mat <- assay(diss_neg_vsd)
+# ---- MINIMAL ADD: subset to rmSlit2-treated samples within GFP- ----
+meta_neg <- as.data.frame(colData(diss_neg_vsd))  # diss_neg_vsd should carry treatment info
+stopifnot("treatment" %in% colnames(meta_neg))
+
+keep_slit2 <- meta_neg$treatment == "rmSlit2"
+diss_neg_mat_slit2 <- diss_neg_mat[, keep_slit2, drop = FALSE]
+
+keep_pbs <-  meta_neg$treatment == "PBS"
+diss_neg_mat_pbs <- diss_neg_mat[, keep_pbs, drop = FALSE]
+
+# ---- Define candidate genes ----
+# If you have a cand data.frame with a 'gene' column:
+b <- unique(cand[cand$category %in% c("adhesion","both"),]$gene)
+
+#b <- label_genes
+
+# Keep only genes present in matrix
+b <- intersect(b, rownames(diss_neg_mat))
+
+# ---- Pull Robo1 expression separately for each condition ----
+robo1_expr_slit2 <- diss_neg_mat_slit2["Robo1", ]
+robo1_expr_pbs   <- diss_neg_mat_pbs["Robo1", ]
+
+cor_values_slit2 <- sapply(b, function(gene) {
+  cor(robo1_expr_slit2, diss_neg_mat_slit2[gene, ],
+      method = "pearson", use = "pairwise.complete.obs")
+})
+
+barplot(cor_values_slit2,
+        las = 2,
+        cex.names = 0.8,
+        main = "Correlation with Robo1 - GFP- rmSlit2",
+        ylab = "Pearson Correlation",
+        ylim = c(-1, 1))
+
+cor_results_slit2 <- data.frame(
+  Gene = b,
+  Correlation = NA_real_,
+  P_value = NA_real_,
+  stringsAsFactors = FALSE
+)
+
+for (i in seq_along(b)) {
+  gene <- b[i]
+  test <- cor.test(robo1_expr_slit2, diss_neg_mat_slit2[gene, ],
+                   method = "pearson")
+  cor_results_slit2$Correlation[i] <- unname(test$estimate)
+  cor_results_slit2$P_value[i] <- test$p.value
+}
+
+##### PBS correlation #####
+
+cor_values_pbs <- sapply(b, function(gene) {
+  cor(robo1_expr_pbs, diss_neg_mat_pbs[gene, ],
+      method = "pearson", use = "pairwise.complete.obs")
+})
+
+barplot(cor_values_pbs,
+        las = 2,
+        cex.names = 0.8,
+        main = "Correlation with Robo1 - GFP- PBS",
+        ylab = "Pearson Correlation",
+        ylim = c(-1, 1))
+
+
+cor_results_pbs <- data.frame(
+  Gene = b,
+  Correlation = NA_real_,
+  P_value = NA_real_,
+  stringsAsFactors = FALSE
+)
+
+for (i in seq_along(b)) {
+  gene <- b[i]
+  test <- cor.test(robo1_expr_pbs, diss_neg_mat_pbs[gene, ],
+                   method = "pearson")
+  cor_results_pbs$Correlation[i] <- unname(test$estimate)
+  cor_results_pbs$P_value[i] <- test$p.value
+}
+
+
+
+
+
+# Filter significant correlations (choose one)
+sig_cor_results <- subset(cor_results, P_value < 0.05)  # old behavior
+#sig_cor_results <- subset(cor_results, FDR < 0.1)     # more publication-safe
+
+sig_cor_results <- sig_cor_results[order(sig_cor_results$Correlation, decreasing = TRUE), ]
+
+barplot(sig_cor_results$Correlation,
+        names.arg = sig_cor_results$Gene,
+        las = 2,
+        col = "skyblue",
+        cex.names = 0.8,
+        cex.main = 1.0,
+        # main = "Candidate adhesion genes correlated with Robo1\n(GFP- rmSlit2)",
+       main = "Candidate adhesion genes correlated with Robo1\n(GFP- PBS)",
+        ylab = "Pearson Correlation",
+        ylim = c(-1, 1))
+
+
+# Robo1 expression vectors by condition
+idx_pbs   <- meta_neg$treatment == "PBS"
+idx_slit2 <- meta_neg$treatment == "rmSlit2"
+
+robo_pbs   <- diss_neg_mat["Robo1", idx_pbs]
+robo_slit2 <- diss_neg_mat["Robo1", idx_slit2]
+
+# Correlations (Pearson, consistent with your current plots)
+r_pbs <- sapply(b, function(g) cor(robo_pbs,   diss_neg_mat[g, idx_pbs],   method="pearson"))
+r_sl  <- sapply(b, function(g) cor(robo_slit2, diss_neg_mat[g, idx_slit2], method="pearson"))
+
+# Rank table for screening
+rank_tbl <- data.frame(
+  gene = b,
+  r_PBS = r_pbs,
+  r_Slit2 = r_sl,
+  delta_r = r_sl - r_pbs,
+  abs_r_Slit2 = abs(r_sl),
+  stringsAsFactors = FALSE
+)
+
+rank_tbl <- rank_tbl[order(rank_tbl$abs_r_Slit2, decreasing=TRUE), ]
+
+write.csv (rank_tbl, "/Users/locien/Desktop/CK LAB/Gastruloid/Bulk seq_07202025_remove outlier/20260211_GFPpos vs GFPneg/cand_corr_filtered.csv")
+
+head(rank_tbl, 20)
+
+
+
+```
+
+```{r DISS GFP-, proliferation}
+library(GSVA)
+
+param_g2mcp <- ssgseaParam(
+  exprData = diss_neg_mat, # Expression data
+  geneSets = g2mcp_list    # List of gene sets
+  # No kcdf or abs.ranking here, as they cause "unused arguments" error
+)
+
+neg_gsva_scores_g2mcp <- gsva(param = param_g2mcp)
+
+
+
+
+param_e2ftarget <- ssgseaParam(
+  exprData = diss_neg_mat,
+  geneSets = e2ftarget_list
+  # No kcdf or abs.ranking here
+)
+
+neg_gsva_scores_e2ftarget <- gsva(param = param_e2ftarget)
+
+
+
+neg_e2f_scores <- as.numeric(neg_gsva_scores_e2ftarget)
+sample_names <- colnames(neg_gsva_scores_e2ftarget)
+neg_e2f_df <- data.frame(
+  Sample = sample_names,
+  E2F_Score = neg_e2f_scores
+)
+
+neg_e2f_df$treatment <- colData(diss_neg)$treatment
+neg_e2f_df$gfp <- colData(diss_neg)$gfp
+
+
+
+neg_g2mcp_scores <- as.numeric(neg_gsva_scores_g2mcp)
+sample_names <- colnames(neg_gsva_scores_g2mcp)
+neg_g2mcp_df <- data.frame(
+  Sample = sample_names,
+  G2_Score = neg_g2mcp_scores
+)
+
+neg_g2mcp_df$treatment <- colData(diss_neg)$treatment
+neg_g2mcp_df$gfp <- colData(diss_neg)$gfp
+
+
+
+```
+
+From untreated D-gastruloid scRNAseq dataset, we found migration/adhesion activities involved.
+So we ran CaMI assay on CTRL+PBS, D-gastruloids + PBS and D-gastruloids+rmSlit2, and found that alterations in cell motility behaviors: lower average speed and more tortuous in response to rmSlit2.
+
+Therefore, we asked, what links Slit2-Robo1 and migration that governing A/P patterning and tissue re-organization?
+What is the downstream of Slit2-Robo1?
+
+```{r adhesion/migration analysis - GFP- vs GFP- in DISS - 2026}
+
+# import reference adhesion/migration gene list
+library(GSVA)
+library(GSEABase)
+
+gmt_file <- "GOBP_CELL_CELL_ADHESION_INVOLVED_IN_GASTRULATION.v2026.1.Mm.gmt"
+adhesion_gas_set <- getGmt(gmt_file)
+adhesion_gas_list <- lapply(adhesion_gas_set, geneIds)
+names(adhesion_gas_list) <- names(adhesion_gas_set)
+
+
+
+gmt_file <- "GOBP_CELL_CELL_ADHESION.v2026.1.Mm.gmt"
+adhesion_all_set <- getGmt(gmt_file)
+adhesion_all_list <- lapply(adhesion_all_set, geneIds)
+names(adhesion_all_list) <- names(adhesion_all_set)
+
+
+gmt_file <- "GOBP_CELL_MIGRATION_INVOLVED_IN_GASTRULATION.v2026.1.Mm.gmt"
+migration_gas_set <- getGmt(gmt_file)
+migration_gas_list <- lapply(migration_gas_set, geneIds)
+names(migration_gas_list) <- names(migration_gas_set)
+
+gmt_file <- "GOBP_CELL_MIGRATION.v2026.1.Mm.gmt"
+migration_set <- getGmt(gmt_file)
+migration_list <- lapply(migration_set, geneIds)
+names(migration_list) <- names(migration_set)
+
+
+# Keep your submitted object intact (diss_dds)
+# Make a copy for interaction testing
+dds_int <- diss_dds
+design(dds_int) <- ~ batch + gfp * treatment
+dds_int <- DESeq(dds_int)
+
+resultsNames(dds_int)
+
+# (A) rmSlit2 vs PBS in GFP- (since gfp=neg, treatment=PBS reference)
+res_slit2_in_neg <- results(dds_int, name = "treatment_rmSlit2_vs_PBS")
+
+# (B) Interaction: differential rmSlit2 response in GFP+ vs GFP-, it measures (Treatment effect in GFP+) - (Treatment effect in GFP-), in other words, does Slit2 affect GFP+ differently from GFP-?. A significant interaction means the response depends on cell identity, but it does not mean the gene is induced by Slit2
+res_interaction <- results(dds_int, name = "gfppos.treatmentrmSlit2")
+
+# (C) rmSlit2 vs PBS in GFP+ = treatment + interaction
+res_slit2_in_pos <- results(
+  dds_int,
+  contrast = list(c("treatment_rmSlit2_vs_PBS", "gfppos.treatmentrmSlit2"))
+)
+
+# After fiting the interaction model, we asked: How separated are GFP+ and GFP- under each condition? Instead of asking What does treatment do?
+
+##### retained vs altered GFP separation
+# GFP+ vs GFP- in PBS (baseline separation)
+res_gfp_in_pbs <- results(dds_int, name = "gfp_pos_vs_neg")
+
+# GFP+ vs GFP- in rmSlit2 = gfp + interaction
+res_gfp_in_slit2 <- results(
+  dds_int,
+  contrast = list(c("gfp_pos_vs_neg", "gfppos.treatmentrmSlit2"))
+)
+
+tbl_sep <- data.frame(
+  gene = rownames(res_gfp_in_pbs),
+  d_PBS   = res_gfp_in_pbs$log2FoldChange,   # baseline separation between GFP+ and GFP-
+  d_Slit2 = res_gfp_in_slit2$log2FoldChange, # separation between GFP+ and GFP- under Slit2 treatment
+  dd      = res_gfp_in_slit2$log2FoldChange - res_gfp_in_pbs$log2FoldChange, # how much did Slit2 change the transcriptional separation between GFP populations? --> effect-based analysis
+  padj_int = res_interaction$padj
+)
+
+
+## Then we classified the genes according to how the separation changed 
+dd_cut <- 0.5
+
+## retained = same direction, small change in response to rmSlit2 treatment-> GFP separation is preserved after Slit2 treatment
+tbl_sep$retained <- (sign(tbl_sep$d_PBS) == sign(tbl_sep$d_Slit2)) & (abs(tbl_sep$dd) < dd_cut)
+
+## Used both effect size and interaction significance
+## altered: Slit2 significantly changed the transctriptional distinction between GFP populations
+tbl_sep$altered  <- (abs(tbl_sep$dd) >= dd_cut) & !is.na(tbl_sep$padj_int) & (tbl_sep$padj_int < 0.05)
+
+## we added another category called "reversed" later
+
+
+gene_retained <- tbl_sep[tbl_sep$retained == "TRUE",]$gene
+gene_altered <- tbl_sep[tbl_sep$altered == "TRUE",]$gene
+
+
+##### Focus on adhesion/migration genes only
+
+# Combine your lists (they already contain gene symbols from GMT)
+gs_focus <- c(adhesion_gas_list, adhesion_all_list, migration_gas_list, migration_list)
+
+# Union of all genes in these sets
+focus_genes <- unique(unlist(gs_focus))
+focus_genes <- focus_genes[!is.na(focus_genes)]
+
+focus_genes <- intersect(focus_genes, rownames(res_gfp_in_pbs))
+
+
+dd_cut  <- 0.5
+lfc_cut <- 0.5
+
+tbl_focus <- data.frame(
+  gene     = rownames(res_gfp_in_pbs),
+  d_PBS    = res_gfp_in_pbs$log2FoldChange,
+  d_Slit2  = res_gfp_in_slit2$log2FoldChange,
+  dd       = res_gfp_in_slit2$log2FoldChange - res_gfp_in_pbs$log2FoldChange,
+  padj_int = res_interaction$padj,
+  stringsAsFactors = FALSE
+)
+
+tbl_focus <- tbl_focus[tbl_focus$gene %in% focus_genes, ]
+
+tbl_focus$retained <- (sign(tbl_focus$d_PBS) == sign(tbl_focus$d_Slit2)) & (abs(tbl_focus$dd) < dd_cut)
+## Reversed: the sign of differential expression revserved from GFP+ to GFP_ or vice versa
+tbl_focus$reversed <- (sign(tbl_focus$d_PBS) != sign(tbl_focus$d_Slit2)) &
+                      (abs(tbl_focus$d_PBS) > lfc_cut) & (abs(tbl_focus$d_Slit2) > lfc_cut)
+## But we found many genes do not reverse, they simlpy become more different, so we added another category called "amplified"
+
+tbl_focus$altered  <- (!tbl_focus$retained) & (abs(tbl_focus$dd) >= dd_cut) &
+                      (!is.na(tbl_focus$padj_int)) & (tbl_focus$padj_int < 0.05)
+
+# Optional: assign a single label per gene
+tbl_focus$class <- "other"
+tbl_focus$class[tbl_focus$retained] <- "retained"
+tbl_focus$class[tbl_focus$altered]  <- "altered"
+tbl_focus$class[tbl_focus$reversed] <- "reversed"
+
+adhesion_genes <- unique(unlist(c(adhesion_gas_list, adhesion_all_list)))
+migration_genes <- unique(unlist(c(migration_gas_list, migration_list)))
+
+tbl_focus$category <- "other"
+tbl_focus$category[tbl_focus$gene %in% adhesion_genes] <- "adhesion"
+tbl_focus$category[tbl_focus$gene %in% migration_genes] <- "migration"
+tbl_focus$category[tbl_focus$gene %in% adhesion_genes & tbl_focus$gene %in% migration_genes] <- "both"
+
+
+
+## ---------------------------
+## Amplified subsets (within focus genes)
+## ---------------------------
+
+dd_cut_amp   <- 0.5
+# rmSlit2 exacerbates existing GFP⁺–GFP⁻ differences
+# |dSlit2| > |dPBS| + threshold
+#tbl_focus$amplified <- (sign(tbl_focus$d_PBS) == sign(tbl_focus$d_Slit2)) &
+#                       (abs(tbl_focus$d_Slit2) > abs(tbl_focus$d_PBS) + dd_cut_amp) &
+#                       (!is.na(tbl_focus$padj_int)) &
+#                       (tbl_focus$padj_int < 0.05)
+
+tbl_focus$amplified_effect <- (sign(tbl_focus$d_PBS) == sign(tbl_focus$d_Slit2)) &
+                              (abs(tbl_focus$d_Slit2) > abs(tbl_focus$d_PBS) + dd_cut_amp)
+
+# rmSlit2 further increases expression bias toward GFP⁻ (Robo1⁺)
+tbl_focus$amplified_GFPneg <- tbl_focus$amplified_effect & (tbl_focus$d_Slit2 < 0)
+
+# rmSlit2 further increases expression bias toward GFP⁺
+tbl_focus$amplified_GFPpos <- tbl_focus$amplified_effect & (tbl_focus$d_Slit2 > 0)
+
+tbl_focus$amplified_GFPneg_adh <- tbl_focus$amplified_GFPneg & tbl_focus$category %in% c("adhesion", "both")
+tbl_focus$amplified_GFPpos_mig <- tbl_focus$amplified_GFPpos & tbl_focus$category %in% c("migration", "both")
+
+amplified_GFPneg_adh <- tbl_focus$gene[tbl_focus$amplified_GFPneg_adh == "TRUE"]
+amplified_GFPpos_mig <- tbl_focus$gene[tbl_focus$amplified_GFPpos_mig == "TRUE"]
+
+
+tbl_focus$retained_band <- (sign(tbl_focus$d_PBS) == sign(tbl_focus$d_Slit2)) &
+                           (abs(tbl_focus$dd) < dd_cut_amp)
+# A plotting label (single class)
+tbl_focus$plot_class <- "other"
+tbl_focus$plot_class[tbl_focus$retained_band] <- "retained"
+tbl_focus$plot_class[tbl_focus$reversed_effect] <- "reversed"
+tbl_focus$plot_class[tbl_focus$amplified_GFPneg] <- "amplified_GFPneg"
+tbl_focus$plot_class[tbl_focus$amplified_GFPpos] <- "amplified_GFPpos"
+tbl_focus$plot_class <- factor(
+  tbl_focus$plot_class,
+  levels = c("other","retained","amplified_GFPneg","amplified_GFPpos","reversed")
+)
+
+
+
+library(ggplot2)
+##Scatter: ΔPBS vs ΔSlit2 colored by retained/altered/reversed
+p1 <- ggplot(tbl_focus, aes(x = d_PBS, y = d_Slit2, color = class)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, alpha = 0.5) +
+  geom_vline(xintercept = 0, linewidth = 0.3, alpha = 0.5) +
+  geom_abline(slope = 1, intercept = 0, linewidth = 0.4, linetype = 2) +
+  geom_point(alpha = 0.65, size = 1.2) +
+  coord_equal() +
+  labs(
+    x = expression(Delta[PBS]~~"(GFP+ - GFP-)"),
+    y = expression(Delta[Slit2]~~"(GFP+ - GFP-)"),
+    color = "Class",
+    title = "GFP separation before vs after rmSlit2"
+  ) +
+  theme_classic()
+
+p1
+
+## ΔPBS vs ΔSlit2 colored by amplified direction
+p_amp <- ggplot(tbl_focus, aes(x = d_PBS, y = d_Slit2, color = plot_class)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, alpha = 0.5) +
+  geom_vline(xintercept = 0, linewidth = 0.3, alpha = 0.5) +
+  geom_abline(slope = 1, intercept = 0, linetype = 2, linewidth = 0.5) +
+  # amplification band: y = x ± dd_cut_amp
+  geom_abline(slope = 1, intercept =  dd_cut_amp, linetype = 3, linewidth = 0.4, alpha = 0.8) +
+  geom_abline(slope = 1, intercept = -dd_cut_amp, linetype = 3, linewidth = 0.4, alpha = 0.8) +
+  geom_point(alpha = 0.65, size = 1.2) +
+  coord_equal() +
+  labs(
+    title = "GFP separation before vs after rmSlit2",
+    x = expression(Delta[PBS]~"(GFP+ - GFP-)"),
+    y = expression(Delta[Slit2]~"(GFP+ - GFP-)"),
+    color = "Pattern"
+  ) +
+  theme_classic()
+
+
+# Same scatter but color by adhesion/migration category
+p_cat <- ggplot(tbl_focus, aes(x = d_PBS, y = d_Slit2, color = category)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, alpha = 0.5) +
+  geom_vline(xintercept = 0, linewidth = 0.3, alpha = 0.5) +
+  geom_abline(slope = 1, intercept = 0, linetype = 2, linewidth = 0.5) +
+  geom_abline(slope = 1, intercept =  dd_cut_amp, linetype = 3, linewidth = 0.4, alpha = 0.8) +
+  geom_abline(slope = 1, intercept = -dd_cut_amp, linetype = 3, linewidth = 0.4, alpha = 0.8) +
+  geom_point(alpha = 0.65, size = 1.2) +
+  coord_equal() +
+  labs(
+    title = "Adhesion/migration genes: GFP separation shifts with rmSlit2",
+    x = expression(Delta[PBS]~"(GFP+ - GFP-)"),
+    y = expression(Delta[Slit2]~"(GFP+ - GFP-)"),
+    color = "Gene set"
+  ) +
+  theme_classic()
+
+p_cat
+
+# Highlight amplified genes and fade everything else (cleanest)
+tbl_focus$alpha_flag <- ifelse(tbl_focus$amplified_effect, 0.9, 0.15)
+
+p_hi <- ggplot(tbl_focus, aes(x = d_PBS, y = d_Slit2)) +
+  geom_abline(slope = 1, intercept = 0, linetype = 2, linewidth = 0.5) +
+  geom_abline(slope = 1, intercept =  dd_cut_amp, linetype = 3, linewidth = 0.4, alpha = 0.8) +
+  geom_abline(slope = 1, intercept = -dd_cut_amp, linetype = 3, linewidth = 0.4, alpha = 0.8) +
+  geom_point(aes(alpha = alpha_flag), size = 1.2) +
+  scale_alpha_identity() +
+  coord_equal() +
+  theme_classic() +
+  labs(
+    title = "Genes with amplified GFP separation after rmSlit2",
+    x = expression(Delta[PBS]),
+    y = expression(Delta[Slit2])
+  )
+
+p_hi
+
+#Label a few top candidates (without over-cluttering)
+tbl_focus$dist_from_diag <- abs(tbl_focus$dd)
+
+top_pos <- tbl_focus %>%
+  filter(amplified_GFPpos) %>%
+  arrange(desc(dist_from_diag)) %>%
+  head(10)
+
+top_neg <- tbl_focus %>%
+  filter(amplified_GFPneg) %>%
+  arrange(desc(dist_from_diag)) %>%
+  head(10)
+
+top_lab <- bind_rows(top_pos, top_neg)
+
+n_pos <- sum(tbl_focus$amplified_GFPpos, na.rm = TRUE)
+n_neg <- sum(tbl_focus$amplified_GFPneg, na.rm = TRUE)
+n_rev <- sum(tbl_focus$reversed_effect,  na.rm = TRUE)
+
+label_genes <- c(
+   "Gpnmb",  "Lama3", "Tnfsf13b", "Cdsn", 
+  "Ptafr",  "Itga4", 
+ "Cdh9",  "Sftpd",
+  "Nphs1", "Cdh2"
+)
+
+top_lab <- tbl_focus %>%
+  filter(gene %in% label_genes)
+
+p_amp <- p_amp + labs(
+  title = "Effect-based amplification of GFP separation after rmSlit2",
+  color = "Pattern (effect-based)",
+  subtitle = paste0("dd_cut_amp = ", dd_cut_amp,
+                    " | amplified_GFPpos: ", n_pos,
+                    " | amplified_GFPneg: ", n_neg,
+                    " | reversed: ", n_rev)
+)
+p_amp + ggrepel::geom_text_repel(
+  data = top_lab,
+  aes(label = gene),
+  size = 3,
+  max.overlaps = Inf
+)
+
+p_amp + 
+  ggrepel::geom_text_repel(
+    data = top_lab,
+    aes(label = gene),
+    size = 3,
+    max.overlaps = Inf,
+    box.padding = 0.4,
+    point.padding = 0.25,
+    segment.color = "grey40",
+    segment.linewidth = 0.3,
+    segment.alpha = 0.8,
+    min.segment.length = 0
+  )
+
+cand <- tbl_focus %>%
+  filter(amplified_GFPneg) %>%
+  mutate(adh_flag = category %in% c("adhesion")) %>%
+  arrange(desc(dist_from_diag)) %>%
+  dplyr::select(gene, category, adh_flag, d_PBS, d_Slit2, dd, dist_from_diag) %>%
+  head(40)
+
+write_csv(cand[cand$category %in% c("adhesion","both"),], "/Users/locien/Desktop/CK LAB/Gastruloid/Bulk seq_07202025_remove outlier/20260211_GFPpos vs GFPneg/amp_adh_gfpneg_cand.csv")
+
+```
+
+```{r how can I unbiasly tell if GFPpos favors migration and GFPneg favors adhesion? }
+## Are adhesion genes statistically overrepresented among amplified_GFPneg?
+## Are migration genes statistically overrepresented among amplified_GFPpos?
+
+# Universe = all focus genes
+universe <- tbl_focus$gene
+
+######### Adhesion in GFPneg ########
+# Logical vectors
+is_adh      <- tbl_focus$category %in% c("adhesion","both")
+is_amp_neg  <- tbl_focus$amplified_GFPneg
+
+# 2x2 table
+tab_adh_neg <- table(
+  Adhesion = is_adh,
+  Amplified_GFPneg = is_amp_neg
+)
+
+tab_adh_neg
+
+fisher_adh_neg <- fisher.test(tab_adh_neg)
+fisher_adh_neg
+
+
+## Odds ratio = 2.497, p-value = 0.00115
+## Odds ratio > 1 → adhesion genes enriched in amplified_GFPneg
+#p < 0.05 → statistically significant enrichment
+# GFPneg-amplified genes are significantly enriched for adhesion programs.
+
+######### Migration in GFPpos ############
+is_mig     <- tbl_focus$category %in% c("migration","both")
+is_amp_pos <- tbl_focus$amplified_GFPpos
+
+tab_mig_pos <- table(
+  Migration = is_mig,
+  Amplified_GFPpos = is_amp_pos
+)
+
+tab_mig_pos
+
+fisher_mig_pos <- fisher.test(tab_mig_pos)
+fisher_mig_pos
+
+# odds ratio = 0.574, p-vlue = 0.1195. Migration genes is not enriched in
+
+
+# Support: rmSlit2 amplifies adhesion-associated transcriptional differences preferentially in GFPneg (Robo1+) cells.
+# NOT support: rmSlit2 amplifies migration-associated transcription preferentially in GFPpos.
+
+
+fisher.test(table(is_adh, is_amp_pos))
+# Adhesion genes not enriched in amplified_GFPpos 
+fisher.test(table(is_mig, is_amp_neg))
+# Migration genes not enriched in amplified_GFPneg
+
+#### Strong enrichment existes in Adhesion genes in amplified_GFPneg
+#### No significant directional enrichment exists for migration
+#### The effect is asymmetric and specific to adhesion in GFPneg.
+
+
+#### Robo1+ cells transcriptionally remodel adhesion & Migration behavior difference is not driven by broad transcriptional amplification
+
+
+extract_fisher <- function(ftest, label) {
+  data.frame(
+    Test = label,
+    OR   = ftest$estimate,
+    lower = ftest$conf.int[1],
+    upper = ftest$conf.int[2],
+    pval  = ftest$p.value
+  )
+}
+
+df_fisher <- rbind(
+  extract_fisher(fisher_adh_neg, "Adhesion in amplified_GFPneg"),
+  extract_fisher(fisher_mig_pos, "Migration in amplified_GFPpos"),
+  extract_fisher(fisher.test(table(is_adh, is_amp_pos)), "Adhesion in amplified_GFPpos"),
+  extract_fisher(fisher.test(table(is_mig, is_amp_neg)), "Migration in amplified_GFPneg")
+)
+
+df_fisher <- rbind(
+  extract_fisher(fisher_adh_neg, "Adhesion in amplified_GFPneg"),
+  extract_fisher(fisher.test(table(is_adh, is_amp_pos)), "Adhesion in amplified_GFPpos"),
+    extract_fisher(fisher.test(table(is_mig, is_amp_neg)), "Migration in amplified_GFPneg"),
+  extract_fisher(fisher_mig_pos, "Migration in amplified_GFPpos")
+)
+
+
+
+df_fisher$Test <- factor(df_fisher$Test, levels = rev(df_fisher$Test))
+
+ggplot(df_fisher, aes(x = OR, y = Test)) +
+  geom_vline(xintercept = 1, linetype = 2, color = "grey50") +
+  geom_point(size = 3) +
+  geom_errorbarh(aes(xmin = lower, xmax = upper), height = 0.2) +
+  scale_x_log10() +
+  theme_classic() +
+  labs(
+    x = "Odds Ratio (log scale)",
+    y = ""
+   # title = "Enrichment of Gene Sets Among Amplified Genes"
+  )
+
+```
+
+
+```{r ggsave}
+a <- EnhancedVolcano(test, lab = rownames(test), x = "log2FoldChange", y = "padj", pCutoff = 0.05, FCcutoff = 0.3, title = "DISS T-GFP+: rmSlit2 vs PBS", titleLabSize = 16, subtitle ="Log2FC.cutoff = 0.3", legendLabSize  = 12, axisLabSize = 15, xlim = c(-1, 1), ylim = c(0,7.5))
+
+ggsave(
+  filename = "Vocalno_rmSlit2_DISS T-GFP+_norobo1.tiff",
+  plot = a,
+  bg = "transparent",
+  device = "tiff",
+  dpi = 300,  # High resolution (300 or 600 DPI)
+  width = 8,  # Width in inches
+  height = 8  # Height in inches
+)
+```
+
+
+
+
+
+
+
+
+
