@@ -1,0 +1,1755 @@
+---
+title: "Re-aggregated Gastruloid"
+author: "Xihe Liu"
+output: html_document
+---
+```{r import data}
+library(dplyr)
+library(ggplot2)
+library(viridis)
+#library(monocle3)
+library(Seurat)
+options(Seurat.object.assay.version = "v4")
+library(patchwork)
+library(data.table)
+#library(topGO)
+library(readxl)
+#library(wesanderson)
+library(RColorBrewer)
+library(stringr)
+library(pheatmap)
+library(DESeq2)
+
+
+# for scmap projection
+library(scater)
+library(SeuratDisk)
+library(scmap)
+# for converting Seurat to Monocle object
+library(SeuratWrappers)
+library(velocyto.R)
+library(sctransform)
+library(GENIE3)
+library(writexl)
+library(ggplot2)
+
+sample_names_ctrl <- c("D3_ctrl","D4_ctrl","D6_ctrl","D9_ctrl")
+sample_names_diss <- c("D3_diss","D4_diss","D6_diss","D9_diss")
+
+options(Seurat.object.assay.version = "v3")
+d3ctrl1.data <-Read10X(data.dir = "/CellPlex Sequencing/Control outs/per_sample_outs/D3_Ctrl-1/count/sample_filtered_feature_bc_matrix")
+d3ctrl2.data <- Read10X(data.dir = "/CellPlex Sequencing/Control outs/per_sample_outs/D3_Ctrl-2/count/sample_filtered_feature_bc_matrix")
+d4ctrl1.data <- Read10X(data.dir ="/CellPlex Sequencing/Control outs/per_sample_outs/D4_Ctrl-1/count/sample_filtered_feature_bc_matrix" )
+d4ctrl2.data <- Read10X(data.dir = "/CellPlex Sequencing/Control outs/per_sample_outs/D4_Ctrl-2/count/sample_filtered_feature_bc_matrix")
+d6ctrl1.data <- Read10X(data.dir = "/CellPlex Sequencing/Control outs/per_sample_outs/D6_Ctrl-1/count/sample_filtered_feature_bc_matrix")
+d6ctrl2.data <- Read10X(data.dir = "/CellPlex Sequencing/Control outs/per_sample_outs/D6_Ctrl-2/count/sample_filtered_feature_bc_matrix")
+d9ctrl1.data <- Read10X(data.dir = "/CellPlex Sequencing/Control outs/per_sample_outs/D9_Ctrl-1/count/sample_filtered_feature_bc_matrix")
+d9ctrl2.data <- Read10X(data.dir = "/CellPlex Sequencing/Control outs/per_sample_outs/D9_Ctrl-2/count/sample_filtered_feature_bc_matrix")
+
+
+d3ctrl1 <- CreateSeuratObject(counts = d3ctrl1.data$`Gene Expression`)
+d3ctrl2 <- CreateSeuratObject(counts = d3ctrl2.data$`Gene Expression`) 
+d4ctrl1 <- CreateSeuratObject(counts = d4ctrl1.data$`Gene Expression`)
+d4ctrl2 <- CreateSeuratObject(counts = d4ctrl2.data$`Gene Expression`) 
+d6ctrl1 <- CreateSeuratObject(counts = d6ctrl1.data$`Gene Expression`)
+d6ctrl2 <- CreateSeuratObject(counts = d6ctrl2.data$`Gene Expression`)
+d9ctrl1 <- CreateSeuratObject(counts = d9ctrl1.data$`Gene Expression`)
+d9ctrl2 <- CreateSeuratObject(counts = d9ctrl2.data$`Gene Expression`)
+
+
+d3ctrl <- merge(d3ctrl1, y = d3ctrl2, project = "D3_ctrl")
+d3ctrl$orig.ident = "D3_ctrl"
+
+d4ctrl <- merge(d4ctrl1, y = d4ctrl2, project = "D4_ctrl")
+d4ctrl$orig.ident = "D4_ctrl"
+
+d6ctrl <- merge(d6ctrl1, y = d6ctrl2, project = "D6_ctrl")
+d6ctrl$orig.ident = "D6_ctrl"
+
+d9ctrl <- merge(d9ctrl1, y = d9ctrl2, project = "D9_ctrl")
+d9ctrl$orig.ident = "D9_ctrl"
+
+## For pseudobulk analysis
+#ctrl.list <- list(d3ctrl, d4ctrl, d6ctrl, d9ctrl)
+#all_avct <- matrix(nrow = nrow(d3ctrl@assays$RNA), ncol = 0)
+#for(i in 1:4){
+#  all_avct <- cbind(all_avct, rowMeans(ctrl.list[[i]]@assays$RNA))
+#}
+
+
+ctrl <- merge(d3ctrl, y = c(d4ctrl, d6ctrl, d9ctrl), project = "ctrl")
+table(ctrl$orig.ident)
+
+rm(list = c('d3ctrl1.data', 'd3ctrl2.data','d4ctrl1.data', 'd4ctrl2.data', 'd6ctrl1.data', 'd6ctrl2.data', 'd9ctrl1.data', 'd9ctrl2.data'))
+rm(list = c('d3ctrl1', 'd3ctrl2','d4ctrl1', 'd4ctrl2', 'd6ctrl1', 'd6ctrl2', 'd9ctrl1', 'd9ctrl2'))
+
+rm(list = c('d3ctrl','d4ctrl', 'd6ctrl', 'd9ctrl'))
+
+#################### Diss #######################################
+
+d3diss1.data <-Read10X(data.dir = "/CellPlex Sequencing/Diss out/outs/per_sample_outs/D3_Diss-1/count/sample_filtered_feature_bc_matrix")
+d3diss2.data <- Read10X(data.dir = "/CellPlex Sequencing/Diss out/outs/per_sample_outs/D3_Diss-2/count/sample_filtered_feature_bc_matrix")
+d4diss1.data <- Read10X(data.dir ="/CellPlex Sequencing/Diss out/outs/per_sample_outs/D4_Diss-1/count/sample_filtered_feature_bc_matrix" )
+d4diss2.data <- Read10X(data.dir = "/CellPlex Sequencing/Diss out/outs/per_sample_outs/D4_Diss-2/count/sample_filtered_feature_bc_matrix")
+d6diss1.data <- Read10X(data.dir = "/CellPlex Sequencing/Diss out/outs/per_sample_outs/D6_Diss-1/count/sample_filtered_feature_bc_matrix")
+d6diss2.data <- Read10X(data.dir = "/CellPlex Sequencing/Diss out/outs/per_sample_outs/D6_Diss-2/count/sample_filtered_feature_bc_matrix")
+d9diss1.data <- Read10X(data.dir = "/CellPlex Sequencing/Diss out/outs/per_sample_outs/D9_Diss-1/count/sample_filtered_feature_bc_matrix")
+d9diss2.data <- Read10X(data.dir = "/CellPlex Sequencing/Diss out/outs/per_sample_outs/D9_Diss-2/count/sample_filtered_feature_bc_matrix")
+
+
+d3diss1 <- CreateSeuratObject(counts = d3diss1.data$`Gene Expression`)
+d3diss2 <- CreateSeuratObject(counts = d3diss2.data$`Gene Expression`) 
+d4diss1 <- CreateSeuratObject(counts = d4diss1.data$`Gene Expression`)
+d4diss2 <- CreateSeuratObject(counts = d4diss2.data$`Gene Expression`) 
+d6diss1 <- CreateSeuratObject(counts = d6diss1.data$`Gene Expression`)
+d6diss2 <- CreateSeuratObject(counts = d6diss2.data$`Gene Expression`)
+d9diss1 <- CreateSeuratObject(counts = d9diss1.data$`Gene Expression`)
+d9diss2 <- CreateSeuratObject(counts = d9diss2.data$`Gene Expression`)
+
+
+d3diss <- merge(d3diss1, y = d3diss2, project = "D3_diss")
+d3diss$orig.ident = "D3_diss"
+
+d4diss <- merge(d4diss1, y = d4diss2, project = "D4_diss")
+d4diss$orig.ident = "D4_diss"
+
+d6diss <- merge(d6diss1, y = d6diss2, project = "D6_diss")
+d6diss$orig.ident = "D6_diss"
+
+d9diss <- merge(d9diss1, y = d9diss2, project = "D9_diss")
+d9diss$orig.ident = "D9_diss"
+
+
+
+## For pseudobulk analysis
+#diss.list <- list(d3diss, d4diss, d6diss, d9diss)
+#for(i in 1:4){
+#  all_avct <- cbind(all_avct, rowMeans(diss.list[[i]]@assays$RNA))
+#}
+#colnames(all_avct) <- c("d3ctrl","d4ctrl","d6ctrl","d9ctrl","d3diss","d4diss","d6diss","d9diss")
+
+#### Creating coldata for DESeq2 ##############
+#coldata <- matrix(nrow = 8, ncol = 2)
+#colnames(coldata) <- c("condition","timepoint")
+#rownames(coldata[1:4,]) <- c("d3ctrl","d4ctrl","d5ctrl","d6ctrl")
+#coldata[1:4, 1] <- "control"
+#coldata[1:4, 2] <- c("d3","d4","d6","d9")
+#rownames(coldata[5:8,]) <- c("d3diss","d4diss","d5diss","d6diss")
+#coldata[5:8, 1] <- "dissociation"
+#coldata[5:8, 2] <- c("d3","d4","d6","d9")
+
+
+diss <- merge(d3diss, y = c(d4diss, d6diss, d9diss), project = "diss")
+table(diss$orig.ident)
+
+
+
+rm(list = c('d3diss1.data', 'd3diss2.data','d4diss1.data', 'd4diss2.data', 'd6diss1.data', 'd6diss2.data', 'd9diss1.data', 'd9diss2.data'))
+rm(list = c('d3diss1', 'd3diss2','d4diss1', 'd4diss2', 'd6diss1', 'd6diss2', 'd9diss1', 'd9diss2'))
+
+rm(list = c('d3diss','d4diss', 'd6diss', 'd9diss'))
+
+### Becuase we used the same group of CMO tags for ctrl and diss samples, I added cell id to distinguish the duplicate name of cells
+big <- merge(ctrl, y = diss, add.cell.ids = c("ctrl","diss"))
+
+geneids <- rownames(big@assays$RNA$counts)
+
+
+#my_marker_list <- read_xlsx("/Users/briancgibbs/Dropbox/My Mac (Brians-iMac.local)/Desktop/Susan/Gastruloid project/my_markers.xlsx")
+
+list.ctrl <- c("D3_ctrl","D4_ctrl","D6_ctrl","D9_ctrl")
+list.diss <- c("D3_diss","D4_diss","D6_diss","D9_diss")
+```
+
+
+```{r pre-processing whole dataset}
+
+## Pre-processing
+big[["percent.mt"]] <- PercentageFeatureSet(big, pattern = "^mt-")
+VlnPlot(big, features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), ncol = 3)
+plot1 <- FeatureScatter(big, feature1 = "nCount_RNA", feature2 = "percent.mt")
+plot2 <- FeatureScatter(big, feature1 = "nCount_RNA", feature2 = "nFeature_RNA")
+plot1 + plot2
+
+big <- subset(big, subset = nFeature_RNA > 2000 & nFeature_RNA < 10050 & percent.mt < 8)
+
+
+### Cell cycle regression, normalization and Scaling
+
+# Because we are analyzing early differentiating cells, so here I am regressing out the difference between the G2M and S phase scores. This means that signals separating non-cycling cells and cycling cells will be maintained, but differences in cell cycle phase among proliferating cells (which are often uninteresting), will be regressed out of the data
+
+# about order of performnig cell cycle regression and SCtransform (which combine normalization + scaling), I followed the proposed pipeline in this Github thread:https://github.com/satijalab/seurat/issues/1679
+
+# a list of cell cycle markers loaded with Seurat
+s.genes <- str_to_title(str_to_lower(cc.genes$s.genes))
+g2m.genes <- str_to_title(str_to_lower(cc.genes$g2m.genes))
+
+# normalize data with SCTransform()
+big <- SCTransform(
+  big,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt')
+)
+
+# perform cell cycle analysis (make sure to specify the "assay" parameter
+big <- CellCycleScoring(
+  big,
+  s.features = s.genes,
+  g2m.features = g2m.genes,
+  assay = 'SCT',
+  set.ident = TRUE
+)
+
+big$CC.Difference <- big$S.Score - big$G2M.Score
+
+
+# normalise again but this time including also the cell cycle scores
+big <- SCTransform(
+  big,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt', 'CC.Difference')
+)
+
+#all.genes <- rownames(big)
+big <- FindVariableFeatures(big, selection.method = "vst", nfeatures = 2000)
+top10 <- head(VariableFeatures(big),10)
+
+big <- RunPCA(big, features = VariableFeatures(object = big))
+#print(big[["pca"]], dims = 1:5, nfeatures = 5)
+#VizDimLoadings(big, dims = 1:2, reduction = "pca")
+
+# ElbowPlot default: ndim = 20
+ElbowPlot(big, ndim = 50)
+big <- FindNeighbors(big, dims = 1:30)
+big <- FindClusters(big, resolution = 0.5)
+
+
+big <- RunUMAP(big, dims = 1:30)
+DimPlot(big, reduction = "umap")
+DimPlot(big, reduction = "umap",group.by = "orig.ident")
+
+
+#Idents(object = big) <- big@meta.data$all_ident
+sampleid <- sapply(X = strsplit(colnames(big), split = "_"), FUN = "[", 1)
+big<-AddMetaData(big, sampleid, col.name = "sample_id")
+
+```
+
+
+```{r subset ctrl and diss: group all timepoins together, scaleed only}
+big.ctrl <- subset(x = big, subset = sample_id == "ctrl")
+big.diss <- subset(x = big, subset = sample_id == "diss")
+
+big.ctrl <- SCTransform(
+  big.ctrl,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt', 'CC.Difference')
+)
+
+big.diss <- SCTransform(
+  big.diss,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt', 'CC.Difference')
+)
+```
+
+```{r Subset by timepoint D3/D4/D6/D9 from raw}
+big.d3 <- subset(x = big, subset = orig.ident %in% c("D3_ctrl","D3_diss"))
+big.d4 <- subset(x = big, subset = orig.ident %in% c("D4_ctrl","D4_diss"))
+
+###### D3 subclustering ########
+big.d3 <- SCTransform(
+  big.d3,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt', 'CC.Difference')
+)
+
+big.d3 <- FindVariableFeatures(big.d3, selection.method = "vst", nfeatures = 2000)
+
+# Identify the 10 most highly variable genes
+top10.d3 <- head(VariableFeatures(big.d3), 10)
+
+# plot variable features with and without labels
+plot1 <- VariableFeaturePlot(big.d3)
+plot2 <- LabelPoints(plot = plot1, points = top10.d3, repel = TRUE)
+
+big.d3 <- RunPCA(big.d3, features = VariableFeatures(object = big.d3))
+VizDimLoadings(big.d3, dims = 1:2, reduction = "pca")
+ElbowPlot(big.d3)
+big.d3<- FindNeighbors(big.d3, dims = 1:10)
+big.d3 <- FindClusters(big.d3, resolution = 0.5)
+big.d3 <- RunUMAP(big.d3, dims = 1:10)
+DimPlot(big.d3, reduction = "umap")
+big.d3.markers <- FindAllMarkers(big.d3, only.pos = TRUE, min.pct = 0.5, logfc.threshold = 0.75)
+
+big.d3.markers <- big.d3.markers %>% group_by(cluster) %>% filter(p_val_adj < 0.05) %>% slice_max(n=20, order_by = avg_log2FC)
+
+
+VlnPlot(big.d3, features = c("Dnmt3a","Slc7a3","Fgf4","Sox2","Utf1","Pou3f1"))
+VlnPlot(big.d3, features = c("Fgf8","Eomes","Tdgf1","Mixl1","Lhx1"))
+VlnPlot(big.d3, features = c("Foxa2","Gata6","Sox17","Otx2","Dkk1","Cer1","Lefty1"))
+
+new.cluster.ids <- c("Primitive Streak","Primitive Streak","Mesoendoderm","Primitive Streak","Epiblast","Mesoendoderm","Primitive Streak")
+
+
+names(new.cluster.ids) <- levels (big.d3)
+big.d3 <- RenameIdents(big.d3, new.cluster.ids)
+DimPlot(big.d3, reduction = "umap", label = FALSE, pt.size = 0.5)
+
+DimPlot(big.d3, reduction = "umap", label = FALSE, pt.size = 0.5)+ggtitle("UMAP of D3")
+
+new.clusters.ids2 <- c("Primitive Streak","Mesoendoderm", "Epiblast")
+names(new.clusters.ids2) <- levels (big.d3)
+big.d3 <- RenameIdents(big.d3, new.clusters.ids2)
+DimPlot(big.d3, reduction = "umap", label = FALSE, pt.size = 0.5)
+
+big.d3.markers.new <- FindAllMarkers(big.d3, only.pos = TRUE, min.pct = 0.5, logfc.threshold = 0.75)
+big.d3.markers.new <- big.d3.markers.new %>% group_by(cluster) %>% filter(p_val_adj < 0.05) %>% slice_max(n=20, order_by = avg_log2FC)
+write.csv2(big.d3.markers.new,"/D4_labeled cluster_markers.csv")
+
+#big.d3.sce <- as.SingleCellExperiment(big.d3)
+#big.d3.sce <- big.d3.sce[!duplicated(rownames(big.d3.sce)),]
+#rowData(big.d3.sce)$feature_symbol <- rownames(big.d3.sce)
+#big.d3.sce <- selectFeatures(big.d3.sce, suppress_plot = FALSE)
+#big.d3.sce <- indexCluster(big.d3.sce, cluster_col = "seurat_clusters")
+
+#counts(big.d3.sce) <- as.matrix(counts(big.d3.sce))
+#logcounts(big.d3.sce) <- as.matrix(logcounts(big.d3.sce))
+#scmap_classifier <- readRDS(file = "/Users/briancgibbs/Dropbox/My Mac (Brians-iMac.local)/Desktop/Susan/Gastruloid project/CellPlex Sequencing/scmap_classifier_1000markers.rds")
+#ref_stages <- c("E6.5","E6.75","E7.0","E7.25","E7.5","E7.75","E8.0","E8.25","E8.5")
+#scmapCluster_results <- scmapCluster(
+#  projection = big.d3.sce, 
+#  index_list = scmap_classifier[ref_stages], 
+#  threshold = 0)
+
+#plot(
+#  getSankey(
+#    colData(big.d3.sce)$seurat_clusters, 
+#    scmapCluster_results$combined_labs,
+#    plot_height = 1200
+#    )
+#  )
+
+#rm(big.d3.sce)
+
+big.d3 <- AddMetaData(big.d3, big.d3@active.ident, col.name = "cluster_ident")
+
+
+####### D4 #########
+
+big.d4 <- SCTransform(
+  big.d4,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt', 'CC.Difference')
+)
+
+big.d4 <- FindVariableFeatures(big.d4, selection.method = "vst", nfeatures = 2000)
+
+# Identify the 10 most highly variable genes
+top10.d4 <- head(VariableFeatures(big.d4), 10)
+
+# plot variable features with and without labels
+plot1 <- VariableFeaturePlot(big.d4)
+plot2 <- LabelPoints(plot = plot1, points = top10.d4, repel = TRUE)
+
+big.d4 <- RunPCA(big.d4, features = VariableFeatures(object = big.d4))
+VizDimLoadings(big.d4, dims = 1:2, reduction = "pca")
+ElbowPlot(big.d4)
+big.d4<- FindNeighbors(big.d4, dims = 1:9)
+big.d4 <- FindClusters(big.d4, resolution = 0.5)
+big.d4 <- RunUMAP(big.d4, dims = 1:9)
+DimPlot(big.d4, reduction = "umap")
+big.d4.markers <- FindAllMarkers(big.d4, only.pos = TRUE, min.pct = 0.5, logfc.threshold = 0.75)
+
+
+
+big.d4.markers <- big.d4.markers %>% group_by(cluster) %>% filter(p_val_adj < 0.05) %>% slice_max(n=20, order_by = avg_log2FC)
+
+
+#big.d4.sce <- as.SingleCellExperiment(big.d4)
+#big.d4.sce <- big.d4.sce[!duplicated(rownames(big.d4.sce)),]
+#rowData(big.d4.sce)$feature_symbol <- rownames(big.d4.sce)
+#big.d4.sce <- selectFeatures(big.d4.sce, suppress_plot = FALSE)
+#big.d4.sce <- indexCluster(big.d4.sce, cluster_col = "seurat_clusters")
+
+#counts(big.d4.sce) <- as.matrix(counts(big.d4.sce))
+#logcounts(big.d4.sce) <- as.matrix(logcounts(big.d4.sce))
+
+#scmapCluster_results <- scmapCluster(
+#  projection = big.d4.sce, 
+#  index_list = scmap_classifier[ref_stages], 
+#  threshold = 0)
+
+#plot(
+#  getSankey(
+#    colData(big.d4.sce)$seurat_clusters, 
+#    scmapCluster_results$combined_labs,
+#    plot_height = 1200
+#   )
+# )
+
+#rm(big.d4.sce)
+
+# Nascent mesoderm: 
+VlnPlot(big.d4, features = c("Mesp1","Snai1","Eomes","Aldh1a2","Crabp1","Foxc1"))
+# Node/Notochord precursor cells: 
+VlnPlot(big.d4, features = c("T","Cdx2","Noto"))
+# Epiblast: 
+VlnPlot(big.d4, features = c("Dnmt3a","Sox2","Utf1","Pou4f1","Fgf4"))
+# Def.Endoderm: 
+VlnPlot(big.d4, features = c("T","Sox17","Foxa2","Gsc"))
+# Primitive Streak
+
+new.cluster.ids <- c("Definitive Endoderm","Primitive Streak","Epiblast","Nascent Mesoderm","Node/Notochord Precursor","Definitive Endoderm","Epiblast")
+names(new.cluster.ids) <- levels (big.d4)
+big.d4 <- RenameIdents(big.d4, new.cluster.ids)
+DimPlot(big.d4, reduction = "umap", label = TRUE, pt.size = 0.5)
+DimPlot(big.d4, reduction = "umap", label = TRUE, pt.size = 0.5)+ggtitle("UMAP of D4: CTRL & DISS")
+
+
+big.d4.diss <- subset(big.d4, subset = orig.ident == "D4_diss" )
+big.d4.ctrl <- subset(big.d4, subset = orig.ident == "D4_ctrl" )
+
+
+FeaturePlot(big.d4.ctrl, features = "Slit2", cols = c("grey90", "red")) # D41159
+FeaturePlot(big.d4.ctrl, features = "Robo1", cols = c("grey90", "skyblue"))  # 1A85FF
+
+FeaturePlot(big.d4.diss, features = "Slit2", cols = c("grey90", "red"))
+FeaturePlot(big.d4.diss, features = "Robo1", cols = c("grey90", "skyblue"))
+
+FeaturePlot(big.d4, features = "Slit2", cols = c("grey90", "red"))
+FeaturePlot(big.d4, features = "Robo1", cols = c("grey90", "skyblue"))
+
+
+ggsave(
+  filename = "D4_robo1.pdf",
+  plot = last_plot(),
+  bg = "transparent",
+  dpi = 600,
+  width = 4,
+  height = 3,
+  device = "pdf"
+)
+
+#######
+big.d4 <- AddMetaData(big.d4, big.d4@active.ident, col.name = "cluster_ident")
+#Idents(object = big.d4) <- big.d4@meta.data$orig.ident
+
+#Idents(object = big.d4) <- big.d4@meta.data$cluster_ident
+
+D4.DEgenes <- FindMarkers(big.d4, ident.1 = "D4_diss", ident.2 = "D4_ctrl", min.pct = 0.5, logfc.threshold = 0.75)
+D4.DEgenes <- D4.DEgenes %>% filter(p_val_adj < 0.05)
+
+write.csv2(D4.DEgenes, "D4_DEgenes.csv")
+
+###### D6 subclustering ########
+big.d6 <- subset(x = big, subset = orig.ident %in% c("D6_ctrl","D6_diss"))
+
+big.d6 <- SCTransform(
+  big.d6,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt', 'CC.Difference')
+)
+
+big.d6 <- FindVariableFeatures(big.d6, selection.method = "vst", nfeatures = 2000)
+
+# Identify the 10 most highly variable genes
+top10.d6 <- head(VariableFeatures(big.d6), 10)
+
+# plot variable features with and without labels
+plot1 <- VariableFeaturePlot(big.d6)
+plot2 <- LabelPoints(plot = plot1, points = top10.d6, repel = TRUE)
+
+big.d6 <- RunPCA(big.d6, features = VariableFeatures(object = big.d6))
+VizDimLoadings(big.d6, dims = 1:2, reduction = "pca")
+ElbowPlot(big.d6)
+big.d6<- FindNeighbors(big.d6, dims = 1:15)
+big.d6<- FindClusters(big.d6, resolution = 0.7)
+big.d6<- RunUMAP(big.d6, dims = 1:10)
+DimPlot(big.d6, reduction = "umap")
+big.d6.markers <- FindAllMarkers(big.d6, only.pos = TRUE, min.pct = 0.5, logfc.threshold = 0.75)
+
+big.d6.markers <- big.d6.markers %>% group_by(cluster) %>% filter(p_val_adj < 0.05) %>% slice_max(n=20, order_by = avg_log2FC)
+
+big.d6.sce <- as.SingleCellExperiment(big.d6)
+big.d6.sce <- big.d6.sce[!duplicated(rownames(big.d6.sce)),]
+rowData(big.d6.sce)$feature_symbol <- rownames(big.d6.sce)
+big.d6.sce <- selectFeatures(big.d6.sce, suppress_plot = FALSE)
+big.d6.sce <- indexCluster(big.d6.sce, cluster_col = "seurat_clusters")
+
+counts(big.d6.sce) <- as.matrix(counts(big.d6.sce))
+logcounts(big.d6.sce) <- as.matrix(logcounts(big.d6.sce))
+scmap_classifier <- readRDS(file = "scmap_classifier_1000markers.rds")
+ref_stages <- c("E6.5","E6.75","E7.0","E7.25","E7.5","E7.75","E8.0","E8.25","E8.5")
+scmapCluster_results <- scmapCluster(
+  projection = big.d6.sce, 
+  index_list = scmap_classifier[ref_stages], 
+  threshold = 0)
+
+plot(
+  getSankey(
+    colData(big.d6.sce)$seurat_clusters, 
+    scmapCluster_results$combined_labs,
+    plot_height = 1200
+    )
+ )
+
+rm(big.d6.sce)
+
+# Sclerotome
+FeaturePlot(big.d6, features = c("Pax1","Pax9","Nkx3-2","Uncx","Foxc2"))
+
+# Dermomyotome
+FeaturePlot(big.d6, features = c("Pax3","Pax7","Meox1","Meox2","Six1","Six2"))
+FeaturePlot(big.d6, features = c("Cdkn1c","Tcf15","Foxa2","Hoxb1","Calca"))
+FeaturePlot(big.d6, features = c("Tbx1","Isl1","Fgf8","Pitx2","Tcf21","Mef2c"))
+
+# Cluster 4: Node/notochor progenitor
+FeaturePlot(big.d6, features = c("Noto", "Lmx1a", "T"))
+FeaturePlot(big.d6, features = c("Foxj1", "Dnah5", "Dnah11","Dnaaf1","Rfx3"))
+FeaturePlot(big.d6, features = c("Noto", "Foxa2", "Shh","Col2a1","Tgfb3"))
+
+
+# CLuster 8: caudal neural tube
+FeaturePlot(big.d6, features = c("Hoxc9", "Hoxc8", "Hoxc6", "Hoxb9", "Hoxb8"))
+
+# Cluster 2:
+FeaturePlot(big.d6, features = c("Foxa2", "Shh", "Corin", "Nkx6-1", "Nkx6-2","Olig2"))
+FeaturePlot(big.d6, features = c("Sox1","Pax6","Pou3f2","Tubb3"))
+
+# Cluster 3:
+# Paraxial mesoderm markers
+FeaturePlot(big.d6, features = c("Tbx6","Msgn1","Meox1","Meox2","Pax1","Pax3","Uncx","Mesp2","Dll1","Rspo3"))
+# Pharyngeal mesoderm markers
+FeaturePlot(big.d6, features = c("Isl1","Tbx1","Fgf10","Mef2c","Six1","Hand2","Lhx2"))
+
+
+new.cluster.ids <- c(
+  "Sclerotome/Dermatome",
+  "Cardiopharyngeal Mesoderm",
+  "Neural Tube Progenitors",
+  "Pharyngeal Mesoderm",
+  "Axial mesoderm",
+  "NMP",
+  "Neural Progenitors 1",
+  "Neural Progenitors 2",
+  "Caudal Neural Tube",
+  "Gut/Epithelial Endoderm",
+  "Cardiomyocyutes",
+  "Ventral Neural Tube",
+  "Paraxial Mesoderm Derivatives",
+  "Endothelium"
+)
+
+
+names(new.cluster.ids) <- levels (big.d6)
+big.d6 <- RenameIdents(big.d6, new.cluster.ids)
+DimPlot(big.d6, reduction = "umap", label = FALSE, pt.size = 0.5)
+
+DimPlot(big.d6, reduction = "umap", label = FALSE, pt.size = 0.5)+ggtitle("UMAP of D6")
+
+big.d6.markers.new <- FindAllMarkers(big.d6, only.pos = TRUE, min.pct = 0.5, logfc.threshold = 0.75)
+big.d6.markers.new <- big.d6.markers.new %>% group_by(cluster) %>% filter(p_val_adj < 0.05) %>% slice_max(n=20, order_by = avg_log2FC)
+write.csv2(big.d6.markers.new,"D6_labeled cluster_markers.csv")
+big.d6 <- AddMetaData(big.d6, big.d6@active.ident, col.name = "cluster_ident")
+
+
+## creating heatmap for annotation visualization
+
+d6_marker_panel <- c(
+   # 0 Sclerotome/Dermatome
+  "Pax1", "Meox1", "Meox2", "Foxc2",
+ # 1 Cardiopharyngeal Mesoderm
+  "Isl1", "Tbx1", "Fgf10", "Six1", "Mef2c", "Hand2",
+ # 2 Neural Tube Progenitors
+  "Sox1", "Nkx6-1", "Nkx6-2", "Pax6", "Pou3f2",
+ # Pharyngeal Mesoderm
+ "Hand2","Mef2c","Prrx1",
+# 4 Axial mesoderm
+  "Noto", "Lmx1a", "Foxa2", "Shh",
+# 5 NMP
+  "Nkx1-2", "T", "Cdx2", "Nanog", "Pou5f1",
+# 7 Neural Progenitors 2
+  "Nkx2-9", "Fgf3",
+# 8 Caudal Neural Tube
+  "Hoxc9", "Hoxc8", "Hoxb9", "Hoxb8",
+# 9 Gut/Epithelial Endoderm
+  "Cldn4", "Cldn7", "Cldn6", "Ocln",
+# 10 Cardiomyocytes
+  "Tnnt2", "Myl7", "Ttn", "Actc1",
+# 11 Ventral Neural Tube / neuronal
+  "Neurod4", "Insm1", "Myt1", "Dcx", "Tubb3",
+# 12 Paraxial Mesoderm Derivatives
+   "Apod","Bgn","Heyl","Pax1","Meox1","Tcr15","Uncx",
+# 13 Endothelium
+  "Cdh5", "Tie1", "Emcn", "Kdr", "Cldn5"
+)
+
+d6_marker_panel <- unique(d6_marker_panel)
+d6_marker_panel <- d6_marker_panel[d6_marker_panel %in% rownames(big.d6)]
+
+DotPlot(
+  big.d6,
+  features = d6_marker_panel,
+  group.by = "cluster_ident"
+) +
+  RotatedAxis()
+
+
+set.seed(123)
+
+cells_use <- big.d6@meta.data %>%
+  mutate(cell = rownames(.)) %>%
+  group_by(cluster_ident) %>%
+  group_modify(~ slice_sample(.x, n = min(300, nrow(.x)))) %>%
+  ungroup() %>%
+  pull(cell)
+
+big.d6 <- ScaleData(big.d6, assay="RNA",features = d6_marker_panel)
+
+mat <- GetAssayData(big.d6, assay = "RNA", slot = "scale.data")[d6_marker_panel, cells_use]
+
+mat[mat > 2] <- 2
+mat[mat < -2] <- -2
+breaks <- seq(-2, 2, length.out = 101)
+
+cell_order <- big.d6@meta.data[cells_use, ] %>%
+  mutate(cell = rownames(.)) %>%
+  arrange(cluster_ident) %>%
+  pull(cell)
+
+mat <- mat[, cell_order]
+
+annotation_col <- data.frame(
+  CellType = big.d6$cluster_ident[cell_order]
+)
+rownames(annotation_col) <- cell_order
+pheatmap(
+  mat,
+  cluster_rows = FALSE,
+  cluster_cols = FALSE,
+  show_colnames = FALSE,
+  show_rownames = TRUE,
+  annotation_col = annotation_col,
+  fontsize_row = 6,
+  color =colorRampPalette(c("#4C78A8","white", "#B22222"))(100),
+    breaks = breaks,
+  main = "Curated marker expression across D6 annotated clusters"
+)
+
+
+###### D9 subclustering ######
+big.d9 <- subset(x = big, subset = orig.ident %in% c("D9_ctrl","D9_diss"))
+
+big.d9 <- SCTransform(
+  big.d9,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt', 'CC.Difference')
+)
+
+big.d9 <- FindVariableFeatures(big.d9, selection.method = "vst", nfeatures = 2000)
+
+# Identify the 10 most highly variable genes
+top10.d9 <- head(VariableFeatures(big.d9), 10)
+
+# plot variable features with and without labels
+plot1 <- VariableFeaturePlot(big.d9)
+plot2 <- LabelPoints(plot = plot1, points = top10.d6, repel = TRUE)
+
+big.d9 <- RunPCA(big.d9, features = VariableFeatures(object = big.d9))
+VizDimLoadings(big.d9, dims = 1:2, reduction = "pca")
+ElbowPlot(big.d9)
+big.d9<- FindNeighbors(big.d9, dims = 1:15)
+big.d9<- FindClusters(big.d9, resolution = 0.7)
+big.d9<- RunUMAP(big.d9, dims = 1:15)
+DimPlot(big.d9, reduction = "umap")
+big.d9.markers <- FindAllMarkers(big.d9, only.pos = TRUE, min.pct = 0.5, logfc.threshold = 0.75)
+
+big.d9.markers <- big.d9.markers %>% group_by(cluster) %>% filter(p_val_adj < 0.05) %>% slice_max(n=20, order_by = avg_log2FC)
+
+big.d9.sce <- as.SingleCellExperiment(big.d9)
+big.d9.sce <- big.d9.sce[!duplicated(rownames(big.d9.sce)),]
+rowData(big.d9.sce)$feature_symbol <- rownames(big.d9.sce)
+big.d9.sce <- selectFeatures(big.d9.sce, suppress_plot = FALSE)
+big.d9.sce <- indexCluster(big.d9.sce, cluster_col = "seurat_clusters")
+
+counts(big.d9.sce) <- as.matrix(counts(big.d9.sce))
+logcounts(big.d9.sce) <- as.matrix(logcounts(big.d9.sce))
+scmap_classifier <- readRDS(file = "scmap_classifier_1000markers.rds")
+ref_stages <- c("E6.5","E6.75","E7.0","E7.25","E7.5","E7.75","E8.0","E8.25","E8.5")
+scmapCluster_results <- scmapCluster(
+  projection = big.d9.sce, 
+  index_list = scmap_classifier[ref_stages], 
+  threshold = 0)
+
+plot(
+  getSankey(
+    colData(big.d9.sce)$seurat_clusters, 
+    scmapCluster_results$combined_labs,
+    plot_height = 1200
+    )
+)
+
+new.cluster.ids <- c(
+  "Floor Plate-like Cells",      # 0
+  "Neural Tube Progenitors",     # 1
+  "Mesenchymal Progenitors",     # 2
+  "Pharyngeal Mesenchyme",       # 3
+  "Neurogenic Neural Progenitors", # 4
+  "Neural Progenitors",          # 5
+  "Gut/Epithelial Endoderm",     # 6
+  "Intermediate Neural Tube",    # 7
+  "Differentiating Neurons",     # 8
+  "Rostral Neural Progenitors",  # 9
+  "Neural Tube Progenitors",     # 10
+  "Chondrogenic Sclerotome",     # 11
+  "Cardiomyocytes"               # 12
+)
+
+
+
+names(new.cluster.ids) <- levels (big.d9)
+big.d9 <- RenameIdents(big.d9, new.cluster.ids)
+
+DimPlot(big.d9, reduction = "umap", label = FALSE, pt.size = 0.5)
+
+DimPlot(big.d9, reduction = "umap", label = FALSE, pt.size = 0.5)+ggtitle("UMAP of D9")
+
+big.d9.markers.new <- FindAllMarkers(big.d9, only.pos = TRUE, min.pct = 0.5, logfc.threshold = 0.75)
+big.d9.markers.new <- big.d9.markers.new %>% group_by(cluster) %>% filter(p_val_adj < 0.05) %>% slice_max(n=20, order_by = avg_log2FC)
+write.csv2(big.d9.markers.new,"D9_labeled cluster_markers.csv")
+big.d9 <- AddMetaData(big.d9, big.d9@active.ident, col.name = "cluster_ident")
+
+d9_marker_panel <- c(
+  # 0 Floor Plate-like Cells
+  "Foxa2", "Shh", "Corin", "Dnah11", "Dnah9", "Rp1", "Jhy",
+# 1 Neural Tube Progenitors
+  "Sox3", "Sox2", "Hes5", "Fabp7", "Pou3f3", "Sfrp1",
+# 2 Mesenchymal Progenitors
+  "Twist1", "Col1a1", "Col1a2", "Slc2a3", "Vtn", "Anxa2",
+# 3 Pharyngeal Mesenchyme
+  "Prrx1", "Prrx2", "Col3a1", "Ddr2", "Tgfbi", "Dact1",
+# 4 Neurogenic Neural Progenitors
+  "Insm1", "Dll3", "Dcc", "Myt1", "Srrm4", "Neurod4",
+# 5 Neural Progenitors
+  "Lin28a", "Lef1", "Bcat1", "Ccnd2", "Tnfrsf19",# 6 Gut/Epithelial Endoderm
+  "Foxe1", "Cldn7", "Krt18", "Krt8", "Krt19", "Epcam",
+# 7 Intermediate Neural Tube
+  "Lmx1a", "Otx2", "Wnt5b", "Rmst", "Glis3",
+# 8 Differentiating Neurons
+  "Slc18a3", "Nefl", "Nefm", "Lhx4", "Dcx", "Tubb3",
+# 9 Rostral Neural Progenitors
+  "Zic1", "Zic2", "Apod", "Lum", "Col6a1", "Col6a2",
+# 11 Chondrogenic Sclerotome
+  "Tbx15", "Acan", "Col2a1", "Col9a1", "Col9a2", "Col9a3",
+# 12 Cardiomyocytes
+  "Myh6", "Myl7", "Ttn", "Tnnt2", "Actc1", "Nkx2-5"
+)
+
+d9_marker_panel <- unique(d9_marker_panel)
+d9_marker_panel <- d9_marker_panel[d9_marker_panel %in% rownames(big.d9)]
+
+DotPlot(
+  big.d9,
+  features = d9_marker_panel,
+  group.by = "cluster_ident"
+) +
+  RotatedAxis()
+
+
+set.seed(123)
+
+cells_use <- big.d9@meta.data %>%
+  mutate(cell = rownames(.)) %>%
+  group_by(cluster_ident) %>%
+  group_modify(~ slice_sample(.x, n = min(300, nrow(.x)))) %>%
+  ungroup() %>%
+  pull(cell)
+
+big.d9 <- ScaleData(big.d9, assay="RNA",features = d9_marker_panel)
+
+mat <- GetAssayData(big.d9, assay = "RNA", slot = "scale.data")[d9_marker_panel, cells_use]
+
+mat[mat > 2] <- 2
+mat[mat < -2] <- -2
+breaks <- seq(-2, 2, length.out = 101)
+
+cell_order <- big.d9@meta.data[cells_use, ] %>%
+  mutate(cell = rownames(.)) %>%
+  arrange(cluster_ident) %>%
+  pull(cell)
+
+mat <- mat[, cell_order]
+
+annotation_col <- data.frame(
+  CellType = big.d9$cluster_ident[cell_order]
+)
+rownames(annotation_col) <- cell_order
+pheatmap(
+  mat,
+  cluster_rows = FALSE,
+  cluster_cols = FALSE,
+  show_colnames = FALSE,
+  show_rownames = TRUE,
+  annotation_col = annotation_col,
+  fontsize_row = 6,
+  color =colorRampPalette(c("#4C78A8","white", "#B22222"))(100),
+    breaks = breaks,
+  main = "Curated marker expression across D9 annotated clusters"
+)
+
+#####
+
+
+```
+
+```{r subset of T-BRA+ cells - migration + LR analysis}
+###### Compute DE_migration genes and heatmap of D4 sub-clusters #####
+
+RidgePlot(big, features = "T", slot = "data", assay = "SCT")
+RidgePlot(big.d3, features = "T", slot = "data", assay = "SCT")
+RidgePlot(big.d4, features = "T", slot = "data", assay = "SCT")
+
+# T>2: 3588 in 4940, 72.6%
+# T > 2.25: 3261 in 4940: 66%
+# T>2.5: 2803 in 4940, 56.7%
+t <- subset(big.d3, subset = T > 2.25)
+
+# T>2: 1701 in 3999, 42.5%
+# T>2.25: 1545 in 3999,38.6%
+# T>2.5, 1331 in 3999, 33.4%
+t1 <- subset(big.d4, subset = T > 2.25)
+
+#TBra <- subset(big, subset = orig.ident %in% c("D3_ctrl","D3_diss","D4_ctrl","D4_diss"))
+## 4122 doesnt consistnet with the sum of 1545+3261, must because of subset -> SCTransform order
+#TBra <- subset(TBra, subset = T > 2.25)
+
+# Create cell names as metadata column
+big[["CellName"]] <- rownames(big@meta.data)
+# get cells
+TBra_cellnames <- c(rownames(t@meta.data), rownames(t1@meta.data))
+# subset from whole
+TBra <- subset(big, subset = CellName %in% TBra_cellnames)
+rm(t,t1, TBra_cellnames)
+
+TBra <- SCTransform(
+  TBra,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt', 'CC.Difference')
+)
+
+TBra<- FindVariableFeatures(TBra, selection.method = "vst", nfeatures = 2000)
+# Identify the 10 most highly variable genes
+top10.TBra <- head(VariableFeatures(TBra), 10)
+
+# plot variable features with and without labels
+plot1 <- VariableFeaturePlot(TBra)
+plot2 <- LabelPoints(plot = plot1, points = top10.TBra, repel = TRUE)
+
+TBra<- RunPCA(TBra, features = VariableFeatures(object = TBra))
+VizDimLoadings(TBra, dims = 1:2, reduction = "pca")
+ElbowPlot(TBra)
+TBra<- FindNeighbors(TBra, dims = 1:7)
+TBra <- FindClusters(TBra, resolution = 0.5)
+TBra <- RunUMAP(TBra, dims = 1:10)
+DimPlot(TBra, reduction = "umap")
+#TBra.markers <- FindAllMarkers(TBra, only.pos = TRUE, min.pct = 0.5, logfc.threshold = 0.75)
+Idents(TBra) <- TBra$orig.ident
+TBra.de.markers <- FindMarkers(TBra, ident.1 = "D4_diss", ident.2 = "D4_ctrl", min.pct = 0.5, logfc.threshold = 0.75)
+
+TBra.de.volcano <-FindMarkers(TBra, ident.1 = "D4_diss", ident.2 = "D4_ctrl", min.pct = 0.5)
+write.csv2(TBra.de.volcano, "TBRA_d4ctrlvsdiss_volcano.csv")
+
+
+TBra.de.markers <- TBra.de.markers %>% filter(p_val_adj < 0.05)
+write.csv2(TBra.de.markers, "TBRA_d4ctrlvsdiss_logc75.csv")
+Idents(TBra) <- TBra$seurat_clusters
+
+##### Subset TBra- population for downstream analysis ######
+tneg <- subset(big.d3, subset = T <=2.25)
+t1neg <- subset(big.d4, subset = T <= 2.25)
+
+big[["CellName"]] <- rownames(big@meta.data)
+# get cells
+TBra_neg_cellnames <- c(rownames(tneg@meta.data), rownames(t1neg@meta.data))
+TBra_neg  <- subset(big, subset = CellName %in% TBra_neg_cellnames)
+rm(tneg,t1neg, TBra_neg_cellnames)
+
+TBra_neg <- SCTransform(
+  TBra_neg,
+  assay = 'RNA',
+  new.assay.name = 'SCT',
+  vars.to.regress = c('percent.mt', 'CC.Difference')
+)
+
+TBra_neg<- FindVariableFeatures(TBra_neg, selection.method = "vst", nfeatures = 2000)
+top10.TBra_neg <- head(VariableFeatures(TBra_neg), 10)
+TBra_neg <- RunPCA(TBra_neg, features = VariableFeatures(object = TBra_neg))
+VizDimLoadings(TBra_neg, dims = 1:2, reduction = "pca")
+ElbowPlot(TBra_neg)
+TBra_neg<- FindNeighbors(TBra_neg, dims = 1:10)
+TBra_neg <- FindClusters(TBra_neg, resolution = 0.5)
+TBra_neg <- RunUMAP(TBra_neg, dims = 1:10)
+DimPlot(TBra_neg, reduction = "umap")
+Idents(TBra_neg) <- TBra_neg$orig.ident
+
+
+TBra_neg.de.volcano <-FindMarkers(TBra_neg, ident.1 = "D4_diss", ident.2 = "D4_ctrl", min.pct = 0.5)
+
+write.csv2(TBra_neg.de.volcano, "TBRA_neg_d4ctrlvsdiss_volcano.csv")
+
+TBra_neg.de.markers <- FindMarkers(TBra_neg, ident.1 = "D4_diss", ident.2 = "D4_ctrl", min.pct = 0.5, logfc.threshold = 0.75)
+
+TBra_neg.de.markers <- TBra_neg.de.markers %>% filter(p_val_adj < 0.05)
+write.csv2(TBra_neg.de.markers, "TBRA_neg_d4ctrlvsdiss_logc75.csv")
+
+
+```
+
+
+```{r CellChat analysis}
+#install.packages('NMF')
+#devtools::install_github("jokergoo/circlize")
+#devtools::install_github("jokergoo/ComplexHeatmap")
+#devtools::install_githdevtools::install_github("jinworks/CellChat")ub("jinworks/CellChat")
+#devtools::install_github("jinworks/CellChat")
+library(CellChat)
+library(patchwork)
+
+big.d4$Tident <- rep("NA", times = nrow(big.d4@meta.data))
+big.d4@meta.data[rownames(big.d4@meta.data) %in% rownames(TBra@meta.data),]$Tident = "TBra+"
+
+big.d4$Tident <- gsub("NA", "TBra-", big.d4$Tident)
+
+
+##### Start from D4 DISS group, labels by TBra identity #####
+
+d4diss.input <- subset(big.d4, subset = orig.ident == "D4_diss")[['SCT']]@data # normalized data matrix
+Idents(big.d4) <- big.d4$Tident
+d4diss.labels <- Idents(subset(big.d4, subset = orig.ident == "D4_diss"))
+d4diss.meta <- data.frame(labels = d4diss.labels, row.names = names(d4diss.labels)) # create a dataframe of the cell labels
+
+#Idents(big.d4) <- big.d4$cluster_ident
+
+
+d4diss.cellChat <- createCellChat(object = d4diss.input , meta = d4diss.meta, group.by = "labels", assay = "SCT")
+#Warning: The 'meta' data does not have a column named `samples`. We now add this column and all cells are assumed to belong to `sample1`!
+
+#d4diss.cellChat <- createCellChat(object = d4diss.input ,  group.by = "ident", assay = "SCT")
+CellChatDB <- CellChatDB.mouse
+showDatabaseCategory(CellChatDB)
+
+# use all CellChatDB except for "Non-protein Signaling" for cell-cell communication analysis
+CellChatDB.use <- subsetDB(CellChatDB)
+# set the used database in the object
+d4diss.cellChat@DB <- CellChatDB.use
+
+# subset the expression data of signaling genes for saving computation cost
+d4diss.cellChat <- subsetData(d4diss.cellChat) # This step is necessary even if using the whole database
+future::plan("multisession", workers = 4) # do parallel
+d4diss.cellChat <- identifyOverExpressedGenes(d4diss.cellChat)
+d4diss.cellChat <- identifyOverExpressedInteractions(d4diss.cellChat)
+#The number of highly variable ligand-receptor pairs used for signaling inference is 944 
+#CellChat also provide a function to project gene expression data onto protein-protein interaction (PPI) network. I skipped it here for now
+
+ptm = Sys.time()
+d4diss.cellChat <- computeCommunProb(d4diss.cellChat , type = "triMean")
+#d4diss.cellChat <- filterCommunication(d4diss.cellChat, min.cells = 10)
+df.net <- subsetCommunication(d4diss.cellChat) 
+#df.net <- subsetCommunication(d4diss.cellChat, thresh = 0.05, ligand.pct.1 = 0.5, ligand.pct.2 = 0.5,  receptor.pct.1 = 0.5, receptor.pct.2 = 0.5) 
+#returns a data frame consisting of all the inferred cell-cell communications at the level of ligands/receptors. 
+df.netp <- subsetCommunication(d4diss.cellChat, slot.name = "netP") 
+#Set slot.name = "netP" to access the the inferred communications at the level of signaling pathways
+
+#df.net <- subsetCommunication(cellchat, sources.use = c(1,2), targets.use = c(4,5)) #gives the inferred cell-cell communications sending from cell groups 1 and 2 to cell groups 4 and 5.
+
+d4diss.cellChat <- computeCommunProbPathway(d4diss.cellChat)
+
+d4diss.cellChat <- aggregateNet(d4diss.cellChat)
+
+#df.net <- subsetCommunication(cellchat, signaling = c("WNT", "TGFb")) 
+#gives the inferred cell-cell communications mediated by signaling WNT and TGFb.
+
+ptm = Sys.time()
+groupSize <- as.numeric(table(d4diss.cellChat@idents))
+par(mfrow = c(1,2), xpd=TRUE)
+netVisual_circle(d4diss.cellChat@net$count, vertex.weight = groupSize, weight.scale = T, label.edge= F, title.name = "Number of interactions")
+netVisual_circle(d4diss.cellChat@net$weight, vertex.weight = groupSize, weight.scale = T, label.edge= F, title.name = "Interaction weights/strength")
+
+mat <- d4diss.cellChat@net$weight
+par(mfrow = c(3,4), xpd=TRUE)
+for (i in 1:nrow(mat)) {
+  mat2 <- matrix(0, nrow = nrow(mat), ncol = ncol(mat), dimnames = dimnames(mat))
+  mat2[i, ] <- mat[i, ]
+  netVisual_circle(mat2, vertex.weight = groupSize, weight.scale = T, edge.weight.max = max(mat), title.name = rownames(mat)[i])
+}
+
+
+netVisual_chord_gene(d4diss.cellChat, slot.name ="netP", legend.pos.x = 7)
+
+
+d4diss.cellChat <- netAnalysis_computeCentrality(d4diss.cellChat, slot.name = "netP") 
+ht1 <- netAnalysis_signalingRole_heatmap(d4diss.cellChat, pattern = "outgoing", font.size = 6, width = unit(2,"cm"))
+ht2 <- netAnalysis_signalingRole_heatmap(d4diss.cellChat, pattern = "incoming",font.size = 6, width = unit(2,"cm"))
+ht1 + ht2
+
+pdf("Figure S2D-2.pdf", width = 2.7, height = 4.5)   # open PDF device
+ht2
+##########
+
+##### D4 CTRL group, labels by TBra identity ######
+d4ctrl.input <- subset(big.d4, subset = orig.ident == "D4_ctrl")[['SCT']]@data # normalized data matrix
+Idents(big.d4) <- big.d4$Tident
+d4ctrl.labels <- Idents(subset(big.d4, subset = orig.ident == "D4_ctrl"))
+d4ctrl.meta <- data.frame(labels = d4ctrl.labels, row.names = names(d4ctrl.labels)) # create a dataframe of the cell labels
+
+#Idents(big.d4) <- big.d4$cluster_ident
+
+d4ctrl.cellChat <- createCellChat(object = d4ctrl.input , meta = d4ctrl.meta, group.by = "labels", assay = "SCT")
+
+d4ctrl.cellChat@DB <- CellChatDB.use
+
+# subset the expression data of signaling genes for saving computation cost
+d4ctrl.cellChat <- subsetData(d4ctrl.cellChat) # This step is necessary even if using the whole database
+future::plan("multisession", workers = 4) # do parallel
+d4ctrl.cellChat <- identifyOverExpressedGenes(d4ctrl.cellChat)
+d4ctrl.cellChat <- identifyOverExpressedInteractions(d4ctrl.cellChat)
+#The number of highly variable ligand-receptor pairs used for signaling inference is 590 
+
+d4ctrl.cellChat <- computeCommunProb(d4ctrl.cellChat , type = "triMean")
+#d4diss.cellChat <- filterCommunication(d4diss.cellChat, min.cells = 10)
+ctrl.df.net <- subsetCommunication(d4ctrl.cellChat) 
+#df.net <- subsetCommunication(d4diss.cellChat, thresh = 0.05, ligand.pct.1 = 0.5, ligand.pct.2 = 0.5,  receptor.pct.1 = 0.5, receptor.pct.2 = 0.5) 
+
+ctrl.df.netp <- subsetCommunication(d4ctrl.cellChat, slot.name = "netP") 
+
+d4ctrl.cellChat <- computeCommunProbPathway(d4ctrl.cellChat)
+d4ctrl.cellChat <- aggregateNet(d4ctrl.cellChat)
+
+groupSize <- as.numeric(table(d4ctrl.cellChat@idents))
+par(mfrow = c(1,2), xpd=TRUE)
+netVisual_circle(d4ctrl.cellChat@net$count, vertex.weight = groupSize, weight.scale = T, label.edge= F, title.name = "Number of interactions")
+netVisual_circle(d4ctrl.cellChat@net$weight, vertex.weight = groupSize, weight.scale = T, label.edge= F, title.name = "Interaction weights/strength")
+
+netVisual_chord_gene(d4ctrl.cellChat, slot.name ="netP", legend.pos.x = 7)
+
+d4ctrl.cellChat <- netAnalysis_computeCentrality(d4ctrl.cellChat, slot.name = "netP") 
+ctrl.ht1 <- netAnalysis_signalingRole_heatmap(d4ctrl.cellChat, pattern = "outgoing", font.size = 6,width = unit(2,"cm"))
+
+ctrl.ht2 <- netAnalysis_signalingRole_heatmap(d4ctrl.cellChat, pattern = "incoming",font.size = 6, width = unit(2,"cm"))
+
+ctrl.ht1 + ctrl.ht2
+pdf("Figure S2C-2.pdf", width = 2.7, height = 4.5)   # open PDF device
+ctrl.ht2
+
+
+#####
+
+##### CellChat - comparison analysis #####
+object.list <- list(CTRL = d4ctrl.cellChat, DISS = d4diss.cellChat)
+d4.cellchat <- mergeCellChat(object.list, add.names = names(object.list))
+
+gg1 <- compareInteractions(d4.cellchat, show.legend = F, group = c(1,2))
+gg2 <- compareInteractions(d4.cellchat, show.legend = F, group = c(1,2), measure = "weight")
+gg1+gg2
+
+par(mfrow = c(1,2), xpd=TRUE)
+netVisual_diffInteraction(d4.cellchat, weight.scale = T)
+netVisual_diffInteraction(d4.cellchat, weight.scale = T, measure = "weight")
+
+
+gg1 <- netVisual_heatmap(d4.cellchat, color.use = c("limegreen","dim grey"))
+#> Do heatmap based on a merged object
+gg2 <- netVisual_heatmap(d4.cellchat, measure = "weight", color.use = c("limegreen","dim grey"))
+#> Do heatmap based on a merged object
+gg1 + gg2
+
+# Identify the signalign changes of speicific cell populations
+gg11 <- netAnalysis_signalingChanges_scatter(d4.cellchat, idents.use = "TBra+")
+gg22 <- netAnalysis_signalingChanges_scatter(d4.cellchat, idents.use = "TBra-")
+patchwork::wrap_plots(plots = list(gg11,gg22))
+
+# Identify the signaling changes of specific cell populations
+gg1 <- netAnalysis_signalingChanges_scatter(d4.cellchat, idents.use = "TBra+", top.label = 0.8)
+gg2 <- netAnalysis_signalingChanges_scatter(d4.cellchat, idents.use = "TBra-")
+
+
+
+# skip "Identify signaling networks with larger (or less) difference as well as signaling groups based on their functional/structure similarity"
+
+# have to restart R to run UMAP after pip intallation. Need export data and generate plot on my own Mac
+#d4.cellchat <- computeNetSimilarityPairwise(d4.cellchat, type = "functional")
+#> Compute signaling network similarity for datasets 1 2
+#d4.cellchat <- netEmbedding(d4.cellchat, type = "functional")
+#Error in runUMAP(Similarity, min_dist = min_dist, n_neighbors = n_neighbors,  : 
+#> Manifold learning of the signaling networks for datasets 1 2
+#d4.cellchat <- netClustering(d4.cellchat, type = "functional")
+#> Classification learning of the signaling networks for datasets 1 2
+# Visualization in 2D-space
+#netVisual_embeddingPairwise(d4.cellchat, type = "functional", label.size = 3.5)
+#> 2D visualization of signaling networks from datasets 1 2
+
+
+# Identify altered signaling with distinct ineraction strength
+
+# Option A: based on overall information flow, defined by the sum of communication probability among all pairs of cell groups
+gg1 <- rankNet(d4.cellchat, mode = "comparison", measure = "weight", sources.use = NULL, targets.use = NULL, stacked = T, do.stat = TRUE)
+gg2 <- rankNet(d4.cellchat, mode = "comparison", measure = "weight", sources.use = NULL, targets.use = NULL, stacked = F, do.stat = TRUE)
+
+#### Identify the up-gulated and down-regulated signaling ligand-receptor pairs
+netVisual_bubble(d4.cellchat, angle.x = 45, comparison = c(1,2))
+#The increased signaling means these signaling have higher communication probability (strength) in the second dataset compared to the first dataset. 
+# 1 is ctrl, 2 is DISS
+# Increased signaling in DISS
+
+gg1 <- netVisual_bubble(d4.cellchat, comparison = c(1, 2), max.dataset = 2, title.name = "Increased signaling in D4 DISS", angle.x = 45, remove.isolate = T, sources.use = 1)
+# sources.use = 1: only consider signals sending from TBra+
+
+#gg1 <- netVisual_bubble(d4.cellchat, comparison = c(1, 2), max.dataset = 2, title.name = "Increased signaling in D4 DISS", angle.x = 45, remove.isolate = T, signaling = "MK")
+
+# Decrease signaling in DISS
+gg2 <- netVisual_bubble(d4.cellchat, comparison = c(1, 2), max.dataset = 1, title.name = "Decreased signaling in D4 DISS", angle.x = 45, remove.isolate = T, sources.use = 1)
+
+a <- gg1$data
+write.csv2(a, "/Users/briancgibbs/Dropbox/My Mac (Brians-iMac.local)/Desktop/Susan/Gastruloid project/Analysis after cell cycle regression_early stage 12212023/CellChat/Comparison analysi_LRbubble plot.csv")
+
+freq <- table(a$pathway_name)
+freq <- as.data.frame(freq)
+freq <- freq[order(freq$Freq, decreasing = T),]
+
+ggplot(freq, aes(x = reorder(Var1, -Freq), y = Freq)) + geom_col() + labs(title = "Frequency of Dysregulated LR Pairs", x = "Pathway",y = "Frequency") + 
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1), 
+    panel.background = element_rect(fill = "transparent", color = NA),
+    plot.background = element_rect(fill = "transparent", color = NA),
+    legend.background = element_rect(fill = "transparent", color = NA),
+    legend.box.background = element_rect(fill = "transparent", color = NA),
+    plot.title = element_text(size = 16, hjust = 0.5),
+    axis.title.x = element_text(size = 14),   # Adjust x-axis title size
+    axis.title.y = element_text(size = 14),   # Adjust y-axis title size
+    axis.text.y = element_text(size = 12),     # Adjust y-axis label size
+    legend.text = element_text(size = 12),         # Adjust legend label size
+  )
+#a <- a[order(a$prob, decreasing = TRUE),]
+#a <- subset(a, a$prob>0.5)
+
+
+### Need to refine the list of interesting signaling pathway
+#BMP,Collagen,Laminin,Epha,Ephb,Jam, MK
+# Collagen
+pp1 <- netVisual_bubble(d4.cellchat, comparison = c(1, 2), max.dataset = 2, title.name = "Increased Collagen signaling in D4 DISS", angle.x = 0, remove.isolate = T, sources.use = 1, signaling = "COLLAGEN",  font.size.title = 16, font.size = 14)
+#dot.size.min = 8
+
+pp2 <- netVisual_bubble(d4.cellchat, comparison = c(1, 2), max.dataset = 1, title.name = "Decreased Collagen signaling in D4 DISS", angle.x = 0, remove.isolate = T, sources.use = 1, signaling = "COLLAGEN", font.size.title = 16, font.size = 14)
+
+
+
+
+
+#### Identify dysfunctional signaling by using differential expression analysis
+pos.dataset = "DISS"
+features.name = paste0(pos.dataset, ".merged")
+
+d4.cellchat <- identifyOverExpressedGenes(d4.cellchat, group.dataset = "datasets", pos.dataset = pos.dataset, features.name = features.name, only.pos = FALSE, thresh.pc = 0.1, thresh.fc = 0.05,thresh.p = 0.05, group.DE.combined = FALSE) 
+
+d4.net <- netMappingDEG(d4.cellchat, features.name = features.name, variable.all = TRUE)
+# Extract the LR pairs with upregulated LR in DISS
+d4.net.up <- subsetCommunication(d4.cellchat, net = d4.net, datasets = "DISS",ligand.logFC = 0.45, receptor.logFC = NULL)
+# Extract the LR pairs with downregulated LR in DISS
+d4.net.down <- subsetCommunication(d4.cellchat, net = d4.net, datasets = "DISS",ligand.logFC = -0.35, receptor.logFC = NULL)
+
+d4.net.down.new <- subsetCommunication(d4.cellchat, net = d4.net, datasets = "DISS",ligand.logFC = -0.25, receptor.logFC = NULL)
+
+gene.up <- extractGeneSubsetFromPair(d4.net.up, d4.cellchat)
+gene.down <- extractGeneSubsetFromPair(d4.net.down, d4.cellchat)
+
+gene.down.new <-extractGeneSubsetFromPair(d4.net.down.new, d4.cellchat)
+
+pairLR.use.up = d4.net.up[, "interaction_name", drop = F]
+oo1 <- netVisual_bubble(d4.cellchat, pairLR.use = pairLR.use.up, comparison = c(1, 2),  angle.x = 0, remove.isolate = T,title.name = paste0("Up-regulated LR pairs in ", names(object.list)[2]), sources.use = 1, font.size.title = 16, font.size = 14, dot.size.min = 8)
+
+oo1_rev <- netVisual_bubble(d4.cellchat, pairLR.use = pairLR.use.up, comparison = c(1, 2),  angle.x = 45, remove.isolate = T,title.name = paste0("Up-regulated LR pairs in ", names(object.list)[2]), sources.use = 2, font.size.title = 16, font.size = 14, dot.size.min = 8)
+
+pairLR.use.down = d4.net.down[, "interaction_name", drop = F]
+oo2 <- netVisual_bubble(d4.cellchat, pairLR.use = pairLR.use.down, comparison = c(1, 2),  angle.x = 0, remove.isolate = T,title.name = paste0("Down-regulated signaling in ", names(object.list)[2]),sources.use = 1, font.size.title = 16, font.size = 14, dot.size.min = 8)
+
+oo2_rev <- netVisual_bubble(d4.cellchat, pairLR.use = pairLR.use.down, comparison = c(1, 2),  angle.x = 45, remove.isolate = F,title.name = paste0("Down-regulated signaling in ", names(object.list)[2]))
+
+##
+pairLR.use.down.new = d4.net.down.new[, "interaction_name", drop = F]
+oo2 <- netVisual_bubble(d4.cellchat, pairLR.use = pairLR.use.down.new, comparison = c(1, 2),  angle.x = 0, remove.isolate = T,title.name = paste0("Down-regulated signaling in ", names(object.list)[2]),sources.use = 1, font.size.title = 16, font.size = 14, dot.size.min = 8)
+
+oo2_rev <- netVisual_bubble(d4.cellchat, pairLR.use = pairLR.use.down, comparison = c(1, 2),  angle.x = 45, remove.isolate = F,title.name = paste0("Down-regulated signaling in ", names(object.list)[2]))
+
+## combined plot
+
+# safest default for this session
+options(stringsAsFactors = FALSE)
+
+# 1) Coerce to character vectors
+up_vec   <- as.character(pairLR.use.up$interaction_name)
+down_vec <- as.character(pairLR.use.down$interaction_name)
+
+# 2) Combine + de-duplicate
+pairs_all <- unique(c(up_vec, down_vec))
+
+# (Optional) drop duplicates like repeated SLIT2_ROBO1 from different routes
+# pairs_all <- unique(pairs_all)
+
+# 3) Build the exact structure CellChat expects
+pairLR.use <- data.frame(interaction_name = pairs_all, stringsAsFactors = FALSE)
+
+oo <- netVisual_bubble(
+  d4.cellchat,
+  pairLR.use   = pairLR.use,   # the combined list
+  comparison   = c(1, 2),      # CTRL vs DISS columns
+  remove.isolate = TRUE,
+  angle.x      = 0,
+  dot.size.min = 8,
+  sources.use = 1,
+  title.name   = "Up & Down LR pairs in DISS",
+  font.size.title = 16, font.size = 14
+)
+
+
+
+
+# Subset by pathway and redo netvisual bubble for each pathway again
+computeEnrichmentScore(d4.net.up, species = 'mouse', variable.both = TRUE)
+computeEnrichmentScore(d4.net.down, species = 'mouse', variable.both = TRUE)
+
+
+
+#####
+
+```
+
+```{r visualization of candidates identified from CellChat}
+# big.d4, Tident
+Idents(big.d4) <- big.d4$Tident
+Idents(big.d4.ctrl) <- big.d4.ctrl$Tident
+Idents(big.d4.diss) <- big.d4.diss$Tident
+
+FeaturePlot(big.d4, features = c("Slit2","Robo1","T"))
+FeaturePlot(big.d4, features = c("Bmp2","Bmp7","T"))
+# "Abl","Cables","s/rGAP","Cdc42","Rac","RhoA"
+
+
+
+DotPlot(big.d4, features = c("Efna5","Epha7","Epha2","Epha1")) + RotatedAxis()
+DotPlot(big.d4.ctrl, features = c("Efna5","Epha7","Epha2","Epha1")) + RotatedAxis()
+DotPlot(big.d4.diss, features = c("Efna5","Epha7","Epha2","Epha1")) + RotatedAxis()
+
+
+VlnPlot(big.d4.diss, features =  c("Slit2","Robo1"))
+VlnPlot(big.d4.ctrl, features =  c("Slit2","Robo1"))
+
+VlnPlot(big.d4.ctrl, features = c("Nrg1","Erbb3")) 
+VlnPlot(big.d4.diss, features = c("Nrg1","Erbb3")) 
+
+VlnPlot(big.d4.ctrl, features = "Cdh2") 
+VlnPlot(big.d4.diss, features = "Cdh2")
+
+Idents(big.d4.ctrl) <- big.d4.ctrl$cluster_ident
+Idents(big.d4.diss) <- big.d4.diss$cluster_ident
+FeaturePlot(big.d4.ctrl, features = c("Slit2","Robo1","Nrg1","Erbb3","T"))
+FeaturePlot(big.d4.ctrl, features = c("Bmp2","Bmp7","T"))
+
+FeaturePlot(big.d4.diss, features = c("Slit2","Robo1","T"))
+FeaturePlot(big.d4.diss, features = c("Bmp2","Bmp7","T"))
+
+
+
+
+```
+
+
+```{For Mfuzz}
+library(Mfuzz)
+library(Biobase)
+#### Option 1: Whole data set global analysis, CTRL and DISS separated, 4 timepoints ####
+
+# Subset big.ctrl based on the extracted cell id, same to big.diss (As I am runing Mfuzz soft clustering with all timepoit together, I want all sub-dataset to be normalized/SCT in the same approach)
+
+## Test using RNA for this run
+## RNA assay is recommended for AggregateExpression function, especially for downstream DE analysis
+#### CTRL only ####
+
+CTRL_bulk <- AggregateExpression(big.ctrl, assay = "RNA", return.seurat = TRUE, group.by = "orig.ident")
+CTRL_bulk_matrix <- as.matrix(GetAssayData(object = CTRL_bulk, assay = "RNA", layer = "data"))
+
+CTRL_bulk_metadata <- data.frame( SampleID = colnames(CTRL_bulk_matrix),
+  Condition = rep(c("CTRL"), times = 4))
+rownames(CTRL_bulk_metadata) <- CTRL_bulk_metadata$SampleID
+CTRL_phenoData <- AnnotatedDataFrame(CTRL_bulk_metadata)
+
+CTRL_exprset <- ExpressionSet(assayData = CTRL_bulk_matrix, phenoData = CTRL_phenoData)
+
+rm(CTRL_bulk, CTRL_bulk_metadata, CTRL_phenoData)
+
+CTRL_exprset.s <- standardise(CTRL_exprset)
+
+CTRL_exprset_clean <- CTRL_exprset.s[rowSums(is.na(exprs(CTRL_exprset.s))) == 0, ]
+m1 <- mestimate(CTRL_exprset_clean)
+
+#Dmin_values <- Dmin(CTRL_exprset_clean, m = m1, crange = seq(2, 16, 1))
+#plot(seq(2, 16, 1), Dmin_values, type = "b", 
+#     xlab = "Number of Clusters", ylab = "Dmin", 
+#     main = "Estimating Optimal Number of Clusters")
+# optimal # of clusters: 6 - 8
+
+cl <- mfuzz(CTRL_exprset_clean, c = 8, m = m1)
+mfuzz.plot(CTRL_exprset_clean,cl=cl,mfrow=c(2,4), new.window = FALSE, time.labels = c("72hrs","96hrs","144hrs","216hrs"))
+
+# Get the membership matrix from the clustering object
+membership <- cl$membership
+
+# Example: Check cluster membership for a specific gene (e.g., "GeneX")
+#gene_name <- "Slit2"
+gene_name <- "Robo1"
+membership[gene_name, ]
+#This will print the membership values of GeneX for all clusters. The highest value indicates the strongest association, i.e., the most likely cluster assignment.
+assigned_cluster <- which.max(membership[gene_name, ])
+#cat("Gene", gene_name, "belongs to cluster:", assigned_cluster, "\n")
+
+# Get all genes in a specific cluster
+genes_in_cluster <- names(which(cl$cluster == assigned_cluster))
+genes_in_cluster <- rownames(membership)[membership[, assigned_cluster] > 0.3]
+## Slit2 is 0.4, Robo1 is 0.3
+
+genes_in_cluster.2 <- setdiff(genes_in_cluster, gene_name)
+
+target_expr <- CTRL_bulk_matrix[gene_name, ]  # Temporal profile of the target gene
+cluster_expr <- CTRL_bulk_matrix[genes_in_cluster.2, ]  # Profiles of other genes in the cluster
+
+correlations <- apply(cluster_expr, 1, function(x) cor(target_expr, x, method = "pearson"))
+correlations <- as.data.frame(correlations)
+correlations <- cbind(rownames(correlations), correlations)
+colnames(correlations) <- c("gene","value")
+correlations <- correlations[correlations$value >= 0.95,]
+#Slit2 is 0.985, Robo1 is 0.95
+
+#### DISS only #####
+DISS_bulk <- AggregateExpression(big.diss, assay = "RNA", return.seurat = TRUE, group.by = "orig.ident")
+DISS_bulk_matrix <- as.matrix(GetAssayData(object = DISS_bulk, assay = "RNA", layer = "data"))
+
+DISS_bulk_metadata <- data.frame( SampleID = colnames(DISS_bulk_matrix),
+  Condition = rep(c("DISS"), times = 4))
+rownames(DISS_bulk_metadata) <- DISS_bulk_metadata$SampleID
+DISS_phenoData <- AnnotatedDataFrame(DISS_bulk_metadata)
+DISS_exprset <- ExpressionSet(assayData = DISS_bulk_matrix, phenoData = DISS_phenoData)
+
+rm(DISS_bulk, DISS_phenoData,DISS_bulk_metadata)
+
+DISS_exprset.s <- standardise(DISS_exprset)
+
+DISS_exprset_clean <- DISS_exprset.s[rowSums(is.na(exprs(DISS_exprset.s))) == 0, ]
+m2 <- mestimate(DISS_exprset_clean)
+
+#Dmin_values <- Dmin(DISS_exprset_clean, m = m2, crange = seq(2, 16, 1))
+#plot(seq(2, 16, 1), Dmin_values, type = "b", 
+#     xlab = "Number of Clusters", ylab = "Dmin", 
+#     main = "Estimating Optimal Number of Clusters")
+# optimal # of clusters: 6 - 8
+
+ds <- mfuzz(DISS_exprset_clean, c = 8, m = m2)
+mfuzz.plot(DISS_exprset_clean,cl=ds,mfrow=c(2,4), new.window = FALSE, time.labels = c("72hrs","96hrs","144hrs","216hrs"))
+
+membership2 <- ds$membership
+#gene_name <- "Slit2"
+membership2[gene_name, ]
+assigned_cluster2 <- which.max(membership2[gene_name, ])
+
+
+# Get all genes in a specific cluster
+genes_in_cluster2 <- names(which(ds$cluster == assigned_cluster2))
+## Filter by membership score, cutoff is determined based on target-gene's(eg Slit2) membership score
+genes_in_cluster2 <- rownames(membership2)[membership2[, assigned_cluster2] > max(membership2[gene_name,])]
+# Slit2 is 0.46, Robo1 is 0.25
+
+genes_in_cluster2.2 <- setdiff(genes_in_cluster2, gene_name)
+
+target_expr2 <- DISS_bulk_matrix[gene_name, ]  
+cluster_expr2 <- DISS_bulk_matrix[genes_in_cluster2.2, ]  
+
+correlations2 <- apply(cluster_expr2, 1, function(x) cor(target_expr2, x, method = "pearson"))
+correlations2 <- as.data.frame(correlations2)
+correlations2 <- cbind(rownames(correlations2), correlations2)
+colnames(correlations2) <- c("gene","value")
+correlations2 <- correlations2[correlations2$value >= 0.9,]
+# SLit2 is 0.985, Robo1 is 0.9
+
+### D4 DISS TBra+ vs D4 CTRL TBra+
+TBra.de.volcano <- TBra.de.volcano %>% filter (ab(avg_log2FC) > 0.35)
+TBra.de.volcano <- TBra.de.volcano %>% filter (p_val_adj < 0.05)
+
+list1 <- intersect(correlations2$gene, rownames(TBra.de.volcano))
+list1 <- c(list1, gene_name)
+
+library(GENIE3)
+library(igraph)
+#SHould I use big.d4.diss or D4 diss Tbra for extracting expression matrix? or Big.d4?
+expmatr <- as.matrix(TBra_diss@assays$SCT@data[rownames(TBra_diss@assays$SCT@data) %in% list1,])
+set.seed(123)
+weightMat <- GENIE3(expmatr,nTrees = 50)
+linklist <- getLinkList(weightMat)
+#linklist_c <- linklist[linklist$weight >=0.05,]
+write.csv2(linklist, "/Mfuzz/Weighted GRN in Mfuzz Slit2 cluster_DISS.csv")
+
+# Filter by threshold first, then extract
+#upstream <- linklist[linklist$targetGene == "Slit2",]
+linklist <- linklist[linklist$weight >= 0.10,]
+
+network <- graph_from_data_frame(linklist, directed = TRUE)
+
+edge_ends <- ends(network, E(network))
+E(network)$color <- "darkgray"
+# Set color to "red" for edges where the gene of interest is either the source or target
+E(network)$color[edge_ends[, 1] == gene_name | edge_ends[, 2] == gene_name] <- "red"
+V(network)$color <- ifelse(degree(network) > median(degree(network)), "gold", "#D0F0C0")
+
+
+plot(network, 
+     edge.width = E(network)$Weight * 10,  # Scale edge width by weight
+     #edge.color = "darkgray",
+     edge.color = E(network)$color,
+     #vertex.color = "skyblue",
+     vertex.color = V(network)$color,
+     vertex.size = 30,
+     vertex.label.cex = 0.8,
+     vertex.label.color = "black",
+    edge.arrow.size = 0.5,  
+     layout = layout_with_kk(network, weights = E(network)$Weight)
+)
+
+###### Repeat steps for Robo1 ######
+# changed gene_name  <- "Robo1" and rerun above steps
+
+### D4 DISS TBra- vs D4 CTRL TBra-
+TBra_neg.de.volcano <- TBra_neg.de.volcano %>% filter (abs(avg_log2FC) > 0.35)
+TBra_neg.de.volcano <- TBra_neg.de.volcano %>% filter (p_val_adj < 0.05)
+
+list2 <- intersect(correlations2$gene, rownames(TBra_neg.de.volcano))
+list2 <- c(list2, gene_name)
+
+expmatr_robo <- as.matrix(TBra_diss@assays$SCT@data[rownames(TBra_diss@assays$SCT@data) %in% list2,])
+set.seed(123)
+
+weightMat_robo <- GENIE3(expmatr_robo,nTrees = 50)
+linklist_robo <- getLinkList(weightMat_robo)
+write.csv2(linklist_robo, "/Mfuzz/Weighted GRN in Mfuzz Robo1 cluster_DISS.csv")
+
+linklist_robo <- linklist_robo[linklist_robo$weight >= 0.05,]
+
+network_robo <- graph_from_data_frame(linklist_robo, directed = TRUE)
+
+edge_ends_robo <- ends(network_robo, E(network_robo))
+E(network_robo)$color <- "darkgray"
+# Set color to "red" for edges where the gene of interest is either the source or target
+E(network_robo)$color[edge_ends_robo[, 1] == gene_name | edge_ends_robo[, 2] == gene_name] <- "red"
+V(network_robo)$color <- ifelse(degree(network_robo) > median(degree(network_robo)), "gold", "#D0F0C0")
+
+plot(network_robo, 
+     edge.width = E(network_robo)$Weight * 10,  # Scale edge width by weight
+     #edge.color = "darkgray",
+     edge.color = E(network_robo)$color,
+     vertex.color = V(network)$color,
+     vertex.size = 15,
+     vertex.label.cex = 0.8,
+     vertex.label.color = "black",
+    edge.arrow.size = 0.5, 
+    #edge.arrow.size = 0.2,  
+     layout = layout_with_kk(network_robo, weights = E(network_robo)$Weight
+)
+)
+
+
+
+#### Analysis of clusters with spike on D4 ####
+
+# CTRL: cluster 2
+# DISS: cluster 7
+
+genes_in_cluster_cl <- names(which(cl$cluster == "2"))
+genes_in_cluster_cl <- rownames(membership)[membership[, 2] > 0.92]
+
+genes_in_cluster_ds <- names(which(ds$cluster == "7"))
+genes_in_cluster_ds <- rownames(membership2)[membership2[,7] > 0.75]
+
+
+cross <- setdiff(genes_in_cluster_ds, genes_in_cluster_cl)
+overlap <- intersect(genes_in_cluster_ds, genes_in_cluster_cl)
+cross_cl <- setdiff(genes_in_cluster_cl, genes_in_cluster_ds)
+
+
+write.csv2(cross, "/Mfuzz/Diffgenes_D4 spike cluster_DISS.csv")
+
+write.csv2(cross_cl, "/Mfuzz/Diffgenes_D4 spike cluster_CTRL.csv")
+
+write.csv2(overlap, "/Mfuzz/Sharedgenes_D4 spike cluster_DISS.csv")
+
+diss.spike <- c("Frem1","Tnp1", "Cfap206", "Iqub", "Dnah6", "Ttc29", "Rsph4a", "Pldi", "Cfap52", "Ttll6", "Dnah5", "Cfap298", "Cfap53", "Eno4","Akap4", "Kif12")
+Idents(big.diss) <- big.diss$orig.ident
+RidgePlot(big.diss, features = diss.spike[1:6], ncol = 2)
+
+
+
+```
+
+
+```{r generate plots}
+DimPlot(big.d4, reduction = "umap", label = FALSE, pt.size = 0.5)+
+  scale_color_manual(values = c("TBra-" = "dim grey", "TBra+" = "limegreen"))+
+  theme(
+    legend.text = element_text(size = 16),
+    panel.background = element_rect(fill = "transparent", color = NA),
+    plot.background = element_rect(fill = "transparent", color = NA),
+    legend.background = element_rect(fill = "transparent", color = NA),
+    legend.box.background = element_rect(fill = "transparent", color = NA)
+  ) + ggtitle("UMAP of D4")
+
+d4comp_plot <-  ggplot(data=d4.comp1, aes(x=Cluster, y=Percentage, fill=Group)) +
+  geom_bar(stat="identity", position = position_dodge()) +
+  scale_x_discrete(labels = function(x) str_wrap(x, width = 10))+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA),
+    plot.background = element_rect(fill = "transparent", color = NA),
+    legend.background = element_rect(fill = "transparent", color = NA),
+    legend.box.background = element_rect(fill = "transparent", color = NA),
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 12),
+    plot.title = element_text(size = 16),
+    axis.title.x = element_text(size = 14),   # Adjust x-axis title size
+    axis.title.y = element_text(size = 14),   # Adjust y-axis title size
+    axis.text.y = element_text(size = 12),     # Adjust y-axis label size
+    legend.title = element_text(size = 14),        # Adjust legend title size
+    legend.text = element_text(size = 12),         # Adjust legend label size
+  ) + ggtitle("Differential Abundance of D4 Clusters")
+
+oo +
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA),
+    plot.background = element_rect(fill = "transparent", color = NA),
+    legend.background = element_rect(fill = "transparent", color = NA),
+    legend.box.background = element_rect(fill = "transparent", color = NA),
+    plot.title = element_text(size = 18),
+  #axis.title.x = element_text(hjust = 0.5),   # Adjust x-axis title size
+   # axis.title.y = element_text(size = 14),   # Adjust y-axis title size
+    axis.text.y = element_text(size = 16),     # Adjust y-axis label size
+    axis.text.x = element_text(size = 16),
+    legend.text = element_text(size = 14),         # Adjust legend label size
+  )
+
+ggsave(
+  filename = "Up & Down LR in DISS.pdf", 
+  plot = last_plot(),    # Use the last generated plot
+  bg = "transparent",    # Ensure background is transparent
+  dpi = 300,             # High resolution for publication
+  width = 15, height = 4,  # Set appropriate dimensions (in inches)
+  device = "tiff"
+)
+
+## for CellChat
+#ctrl.ht2
+a <- mfuzz.plot(CTRL_exprset_clean,cl=cl,mfrow=c(2,4), new.window = FALSE, time.labels = c("72hrs","96hrs","144hrs","216hrs"))
+
+tiff("DISS mfuzz.tiff", width = 12, height = 6, units = "in", bg = "transparent", res = 600)
+mfuzz.plot(DISS_exprset_clean,cl=ds,mfrow=c(2,4), new.window = FALSE, time.labels = c("72hrs","96hrs","144hrs","216hrs"))
+dev.off()
+
+# Slc7a3, Fgf4, Sox2, Utf1
+#FeaturePlot(big.d4, features = c("Cdx2", "Noto"))+
+FeaturePlot(big.d4.ctrl, features = "Robo1", cols = c("grey90", "#3182BD")) +
+#VlnPlot(d4.tbra.mig, features = "Ephb1")+
+  ##3182BD
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA),
+    plot.background = element_rect(fill = "transparent", color = NA),
+    legend.background = element_rect(fill = "transparent", color = NA),
+    legend.box.background = element_rect(fill = "transparent", color = NA)
+  )
+
+
+
+
+ggsave(
+  filename = "D3 Robo1.tiff", 
+  plot = last_plot(),    # Use the last generated plot
+  bg = "transparent",    # Ensure background is transparent
+  dpi = 600,             # High resolution for publication
+  width = 4, height = 3,  # Set appropriate dimensions (in inches)
+  device = "tiff"
+)
+
+
+
+ggsave(
+  filename = "UMAP D3.pdf", 
+  plot = last_plot(),    # Use the last generated plot
+  bg = "transparent",    # Ensure background is transparent
+  dpi = 600,             # High resolution for publication
+  width = 5, height = 3,  # Set appropriate dimensions (in inches)
+  device = "pdf"
+)
+
+
+
+```
+
+```{r new UMAP}
+library(colorspace)   # for lighten()
+library(ggrepel)      # for labels
+library(ggnewscale) 
+# big.d4
+stopifnot("umap" %in% Reductions(big.d9))
+
+# ---- data frame with UMAP + metadata ----
+emb <- Embeddings(big.d9, "umap") %>% as.data.frame()
+df  <- cbind(emb, big.d9@meta.data)
+
+# Rename coordinates if needed
+if (!all(c("UMAP_1", "UMAP_2") %in% colnames(df))) {
+  colnames(df)[1:2] <- c("UMAP_1", "UMAP_2")
+}
+
+df$condition <- as.character(df$orig.ident)
+df$condition[df$condition %in% c("D9_ctrl","Ctrl","control","CONTROL")] <- "CTRL"
+df$condition[df$condition %in% c("D9_diss","Diss","dissociated","DISSOCIATED")] <- "DISS"
+df$condition <- factor(df$condition, levels = c("DISS","CTRL"))  # DISS first (below)
+
+# ---- define palettes ----
+cts <- sort(unique(df$cluster_ident))
+base_pal <- setNames(scales::hue_pal()(length(cts)), cts)
+
+# reversed shading
+ctrl_pal <- lighten(base_pal, 0.55)   # lighter (underneath)
+diss_pal <- darken(base_pal, 0.15)    # darker (on top)
+
+
+celltype_pal <- celltype_pal <- setNames(scales::hue_pal()(length(cts)), cts)
+
+# Assign per-cell color depending on condition
+#df$hex <- ifelse(df$condition == "CTRL",
+#                 ctrl_pal[df$cluster_ident],
+#                 diss_pal[df$cluster_ident])
+
+centers <- df %>%
+  group_by(cluster_ident) %>%
+  summarize(UMAP_1 = median(UMAP_1),
+            UMAP_2 = median(UMAP_2),
+            .groups = "drop")
+
+
+# Map each row to the right hex depending on condition
+#df$hex <- ifelse(df$orig.ident == "CTRL",
+#                 ctrl_pal[df$cluster_ident],
+#                 diss_pal[df$cluster_ident])
+
+
+ggsave(
+  filename = "Colorshade UMAP_D4.pdf", 
+  plot = p1,    # Use the last generated plot
+  bg = "transparent",    # Ensure background is transparent
+  dpi = 600,             # High resolution for publication
+  width = 6, height = 4,  # Set appropriate dimensions (in inches)
+  device = "pdf"
+)
+
+
+# ---- plot: first DISS (light), then CTRL (dark) so dark sits on top ----
+p1 <- ggplot() +
+  # CTRL first (light, no legend)
+  geom_point(
+    data = df %>% filter(condition == "CTRL"),
+    aes(UMAP_1, UMAP_2, color = cluster_ident),
+    size = 1, alpha = 0.7
+  ) +
+  scale_color_manual(values = ctrl_pal, guide = "none") +
+  ggnewscale::new_scale_color() +
+
+  # DISS on top (dark) — keep legend
+  geom_point(
+    data = df %>% filter(condition == "DISS"),
+    aes(UMAP_1, UMAP_2, color = cluster_ident),
+    size = 1, alpha = 0.9
+  ) +
+  scale_color_manual(values = diss_pal, name = "Cell Type") +
+#  geom_label_repel(
+#    data = centers,
+#    aes(UMAP_1, UMAP_2, label = cluster_ident),
+#    size = 3, label.size = 0.15, fill = "white", alpha = 0.9,
+#    max.overlaps = Inf, seed = 7, box.padding = 0.4, point.padding = 0.3
+#  ) +
+  labs(x = "UMAP 1", y = "UMAP 2",
+       title = "UMAP of D9 samples: cell types") +
+  theme_classic(base_size = 12) +
+  theme(
+    legend.position = "right",
+    legend.title = element_text(size = 10),
+    legend.text  = element_text(size = 9),
+    plot.title = element_text(size = 12, face = "bold"),
+    legend.key.size = unit(0.4, "cm")
+  ) +
+  annotate("text", x = Inf, y = Inf,
+           label = "CTRL = dark shade\nDISS = light shade",
+           hjust = 1.1, vjust = 2, size = 3.2, color = "gray30")
+
+
+
+p <- ggplot(df, aes(x = UMAP_1, y = UMAP_2)) +
+  geom_point(aes(color = cluster_ident, shape = condition),
+             size = 1.3, alpha = 0.85) +
+  scale_color_manual(values = celltype_pal, name = "Cell type") +
+  scale_shape_manual(values = c(CTRL = 16, DISS = 17), name = "Condition") +
+  geom_label_repel(
+    data = centers,
+    aes(label = cluster_ident),
+    color = "black", size = 3, label.size = 0.15,
+    fill = "white", alpha = 0.9,
+    max.overlaps = Inf, seed = 7
+  ) +
+  labs(
+    x = "UMAP 1", y = "UMAP 2",
+    title = "UMAP of D4 samples: cell types (color) and condition (shape)"
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    legend.box = "vertical",
+    legend.position = "right",
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 9)
+  )
+
+Slit2.cols <- c(
+  "#F5F5F5",
+  "#F46D43",
+  "#B2182B"
+)
+
+Robo1.cols <- c(
+  "#F5F5F5",
+  "#67A9CF",
+  "#2166AC"
+)
+
+FeaturePlot(
+  big.d4.ctrl,
+  features = "Slit2",
+  cols = Slit2.cols
+)
+
+FeaturePlot(
+  big.d4.ctrl,
+  features = "Robo1",
+  cols = Robo1.cols
+)
+
+```
