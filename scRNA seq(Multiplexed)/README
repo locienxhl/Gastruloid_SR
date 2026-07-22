@@ -1,1 +1,211 @@
+Raw fastq files, demultiplexed, alighed reads, and processed RData can be find at GSE339108
+## Software Environment - scRNA seq
 
+─ Session info ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ setting  value
+ version  R version 4.2.2 (2022-10-31)
+ os       macOS Catalina 10.15.7
+ system   x86_64, darwin17.0
+ ui       RStudio
+ language (EN)
+ collate  en_US.UTF-8
+ ctype    en_US.UTF-8
+ tz       America/New_York
+ date     2026-07-22
+ rstudio  2022.07.2+576 Spotted Wakerobin (desktop)
+ pandoc   NA
+ quarto   1.1.189 @ /Applications/RStudio.app/Contents/MacOS/quarto/bin/quarto
+
+─ Packages ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ package              * version   date (UTC) lib source
+ abind                  1.4-8     2024-09-12 [2] CRAN (R 4.2.2)
+ backports              1.4.1     2021-12-13 [2] CRAN (R 4.2.0)
+ beachmat               2.14.2    2023-04-07 [2] Bioconductor
+ beeswarm               0.4.0     2021-06-01 [2] CRAN (R 4.2.0)
+ Biobase              * 2.58.0    2022-11-01 [2] Bioconductor
+ BiocGenerics         * 0.44.0    2022-11-01 [2] Bioconductor
+ BiocManager            1.30.26   2025-06-05 [2] CRAN (R 4.2.2)
+ BiocNeighbors          1.16.0    2022-11-01 [2] Bioconductor
+ BiocParallel           1.32.6    2023-03-17 [2] Bioconductor
+ BiocSingular           1.14.0    2022-11-01 [2] Bioconductor
+ bitops                 1.0-7     2021-04-24 [2] CRAN (R 4.2.0)
+ broom                  1.0.10    2025-09-13 [2] CRAN (R 4.2.2)
+ bslib                  0.6.2     2024-03-22 [2] CRAN (R 4.2.2)
+ cachem                 1.0.8     2023-05-01 [2] CRAN (R 4.2.0)
+ car                    3.1-2     2023-03-30 [2] CRAN (R 4.2.0)
+ carData                3.0-5     2022-01-06 [2] CRAN (R 4.2.0)
+ CellChat             * 2.1.2     2024-03-26 [2] Github (jinworks/CellChat@534b91d)
+ cellranger             1.1.0     2016-07-27 [2] CRAN (R 4.2.0)
+ circlize               0.4.16    2024-03-25 [2] Github (jokergoo/circlize@9b21578)
+ class                  7.3-22    2023-05-03 [2] CRAN (R 4.2.0)
+ cli                    3.6.2     2023-12-11 [2] CRAN (R 4.2.0)
+ clue                   0.3-65    2023-09-23 [2] CRAN (R 4.2.0)
+ cluster                2.1.6     2023-12-01 [2] CRAN (R 4.2.0)
+ coda                   0.19-4.1  2024-01-31 [2] CRAN (R 4.2.2)
+ codetools              0.2-20    2024-03-31 [2] CRAN (R 4.2.2)
+ colorspace           * 2.1-0     2023-01-23 [2] CRAN (R 4.2.0)
+ ComplexHeatmap         2.15.4    2024-03-25 [2] Github (jokergoo/ComplexHeatmap@7d95ca5)
+ cowplot                1.1.3     2024-01-22 [2] CRAN (R 4.2.2)
+ crayon                 1.5.3     2024-06-20 [2] CRAN (R 4.2.2)
+ data.table           * 1.14.10   2023-12-08 [2] CRAN (R 4.2.0)
+ DelayedArray           0.24.0    2022-11-01 [2] Bioconductor
+ DelayedMatrixStats     1.20.0    2022-11-01 [2] Bioconductor
+ deldir                 2.0-4     2024-02-28 [2] CRAN (R 4.2.2)
+ digest                 0.6.33    2023-07-07 [2] CRAN (R 4.2.0)
+ doParallel             1.0.17    2022-02-07 [2] CRAN (R 4.2.0)
+ dotCall64              1.1-1     2023-11-28 [2] CRAN (R 4.2.0)
+ dplyr                * 1.1.4     2023-11-17 [2] CRAN (R 4.2.0)
+ e1071                  1.7-14    2023-12-06 [2] CRAN (R 4.2.0)
+ evaluate               1.0.5     2025-08-27 [2] CRAN (R 4.2.2)
+ farver                 2.1.1     2022-07-06 [2] CRAN (R 4.2.0)
+ fastDummies            1.7.5     2025-01-20 [2] CRAN (R 4.2.2)
+ fastmap                1.1.1     2023-02-24 [2] CRAN (R 4.2.0)
+ fitdistrplus           1.2-4     2025-07-03 [2] CRAN (R 4.2.2)
+ FNN                    1.1.3.2   2023-03-20 [2] CRAN (R 4.2.0)
+ foreach                1.5.2     2022-02-02 [2] CRAN (R 4.2.0)
+ future                 1.33.2    2024-03-26 [2] CRAN (R 4.2.2)
+ future.apply           1.11.2    2024-03-28 [2] CRAN (R 4.2.2)
+ generics               0.1.4     2025-05-09 [2] CRAN (R 4.2.2)
+ GenomeInfoDb         * 1.34.9    2023-02-02 [2] Bioconductor
+ GenomeInfoDbData       1.2.9     2022-11-21 [2] Bioconductor
+ GenomicRanges        * 1.50.2    2022-12-16 [2] Bioconductor
+ GetoptLong             1.0.5     2020-12-15 [2] CRAN (R 4.2.0)
+ ggalluvial             0.12.5    2023-02-22 [2] CRAN (R 4.2.0)
+ ggbeeswarm             0.7.2     2023-04-29 [2] CRAN (R 4.2.0)
+ ggnetwork              0.5.14    2025-09-10 [2] CRAN (R 4.2.2)
+ ggnewscale           * 0.5.2     2025-06-20 [2] CRAN (R 4.2.2)
+ ggplot2              * 3.5.0     2024-02-23 [2] CRAN (R 4.2.2)
+ ggpubr                 0.6.0     2023-02-10 [2] CRAN (R 4.2.0)
+ ggrastr                1.0.2     2023-06-01 [2] CRAN (R 4.2.0)
+ ggrepel              * 0.9.4     2023-10-13 [2] CRAN (R 4.2.0)
+ ggridges               0.5.7     2025-08-27 [2] CRAN (R 4.2.2)
+ ggsignif               0.6.4     2022-10-13 [2] CRAN (R 4.2.0)
+ GlobalOptions          0.1.2     2020-06-10 [2] CRAN (R 4.2.0)
+ globals                0.18.0    2025-05-08 [2] CRAN (R 4.2.2)
+ glue                   1.6.2     2022-02-24 [2] CRAN (R 4.2.0)
+ goftest                1.2-3     2021-10-07 [2] CRAN (R 4.2.0)
+ googleVis              0.7.3     2024-05-25 [2] CRAN (R 4.2.2)
+ gridBase               0.4-7     2014-02-24 [2] CRAN (R 4.2.0)
+ gridExtra              2.3       2017-09-09 [2] CRAN (R 4.2.0)
+ gtable                 0.3.6     2024-10-25 [2] CRAN (R 4.2.2)
+ htmltools              0.5.7     2023-11-03 [2] CRAN (R 4.2.0)
+ htmlwidgets            1.6.4     2023-12-06 [2] CRAN (R 4.2.0)
+ httpuv                 1.6.13    2023-12-06 [2] CRAN (R 4.2.0)
+ httr                   1.4.7     2023-08-15 [2] CRAN (R 4.2.0)
+ ica                    1.0-3     2022-07-08 [2] CRAN (R 4.2.0)
+ igraph               * 1.5.1     2023-08-10 [2] CRAN (R 4.2.0)
+ IRanges              * 2.32.0    2022-11-01 [2] Bioconductor
+ irlba                  2.3.5.1   2022-10-03 [2] CRAN (R 4.2.0)
+ iterators              1.0.14    2022-02-05 [2] CRAN (R 4.2.0)
+ jquerylib              0.1.4     2021-04-26 [2] CRAN (R 4.2.0)
+ jsonlite               1.8.8     2023-12-04 [2] CRAN (R 4.2.0)
+ KernSmooth             2.23-22   2023-07-10 [2] CRAN (R 4.2.0)
+ labeling               0.4.3     2023-08-29 [2] CRAN (R 4.2.0)
+ later                  1.3.2     2023-12-06 [2] CRAN (R 4.2.0)
+ lattice                0.22-5    2023-10-24 [2] CRAN (R 4.2.0)
+ lazyeval               0.2.2     2019-03-15 [2] CRAN (R 4.2.0)
+ leiden                 0.4.3.1   2023-11-17 [2] CRAN (R 4.2.0)
+ lifecycle              1.0.4     2023-11-07 [2] CRAN (R 4.2.0)
+ limma                  3.54.2    2023-02-28 [2] Bioconductor
+ listenv                0.9.1     2024-01-29 [2] CRAN (R 4.2.2)
+ lmtest                 0.9-40    2022-03-21 [2] CRAN (R 4.2.0)
+ magrittr               2.0.3     2022-03-30 [2] CRAN (R 4.2.0)
+ MASS                   7.3-60    2023-05-04 [2] CRAN (R 4.2.0)
+ Matrix                 1.6-5     2024-01-11 [2] CRAN (R 4.2.2)
+ MatrixGenerics       * 1.10.0    2022-11-01 [2] Bioconductor
+ matrixStats          * 1.2.0     2023-12-11 [2] CRAN (R 4.2.0)
+ mime                   0.12      2021-09-28 [2] CRAN (R 4.2.0)
+ miniUI                 0.1.2     2025-04-17 [2] CRAN (R 4.2.2)
+ network                1.18.2    2023-12-05 [2] CRAN (R 4.2.0)
+ nlme                   3.1-164   2023-11-27 [2] CRAN (R 4.2.0)
+ NMF                    0.26      2023-03-20 [2] CRAN (R 4.2.0)
+ parallelly             1.36.0    2023-05-26 [2] CRAN (R 4.2.0)
+ patchwork            * 1.2.0     2024-01-08 [2] CRAN (R 4.2.2)
+ pbapply                1.7-4     2025-07-20 [2] CRAN (R 4.2.2)
+ pheatmap             * 1.0.13    2025-06-05 [2] CRAN (R 4.2.2)
+ pillar                 1.11.1    2025-09-17 [2] CRAN (R 4.2.2)
+ pkgconfig              2.0.3     2019-09-22 [2] CRAN (R 4.2.0)
+ plotly                 4.10.4    2024-01-13 [2] CRAN (R 4.2.2)
+ plyr                   1.8.9     2023-10-02 [2] CRAN (R 4.2.0)
+ png                    0.1-8     2022-11-29 [2] CRAN (R 4.2.0)
+ polyclip               1.10-6    2023-09-27 [2] CRAN (R 4.2.0)
+ presto                 1.0.0     2024-03-26 [2] Github (immunogenomics/presto@7636b3d)
+ progressr              0.17.0    2025-10-15 [2] CRAN (R 4.2.2)
+ promises               1.2.1     2023-08-10 [2] CRAN (R 4.2.0)
+ proxy                  0.4-27    2022-06-09 [2] CRAN (R 4.2.0)
+ purrr                  1.0.2     2023-08-10 [2] CRAN (R 4.2.0)
+ R6                     2.6.1     2025-02-15 [2] CRAN (R 4.2.2)
+ randomForest           4.7-1.1   2022-05-23 [2] CRAN (R 4.2.0)
+ RANN                   2.6.1     2019-01-08 [2] CRAN (R 4.2.0)
+ RColorBrewer         * 1.1-3     2022-04-03 [2] CRAN (R 4.2.0)
+ Rcpp                   1.0.11    2023-07-06 [2] CRAN (R 4.2.0)
+ RcppAnnoy              0.0.22    2024-01-23 [2] CRAN (R 4.2.2)
+ RcppHNSW               0.5.0     2023-09-19 [2] CRAN (R 4.2.0)
+ RCurl                  1.98-1.13 2023-11-02 [2] CRAN (R 4.2.0)
+ readxl               * 1.4.3     2023-07-06 [2] CRAN (R 4.2.0)
+ registry               0.5-1     2019-03-05 [2] CRAN (R 4.2.0)
+ reshape2               1.4.4     2020-04-09 [2] CRAN (R 4.2.0)
+ reticulate             1.34.0    2023-10-12 [2] CRAN (R 4.2.0)
+ rjson                  0.2.21    2022-01-09 [2] CRAN (R 4.2.0)
+ rlang                  1.1.2     2023-11-04 [2] CRAN (R 4.2.0)
+ rngtools               1.5.2     2021-09-20 [2] CRAN (R 4.2.0)
+ ROCR                   1.0-11    2020-05-02 [2] CRAN (R 4.2.0)
+ RSpectra               0.16-1    2022-04-24 [2] CRAN (R 4.2.0)
+ rstatix                0.7.2     2023-02-01 [2] CRAN (R 4.2.0)
+ rstudioapi             0.17.1    2024-10-22 [2] CRAN (R 4.2.2)
+ rsvd                   1.0.5     2021-04-16 [2] CRAN (R 4.2.0)
+ Rtsne                  0.17      2023-12-07 [2] CRAN (R 4.2.0)
+ S4Vectors            * 0.36.2    2023-02-26 [2] Bioconductor
+ sass                   0.4.10    2025-04-11 [1] RSPM (R 4.2.0)
+ ScaledMatrix           1.6.0     2022-11-01 [2] Bioconductor
+ scales                 1.4.0     2025-04-24 [2] CRAN (R 4.2.2)
+ scater                 1.26.1    2022-11-13 [2] Bioconductor
+ scattermore            1.2       2023-06-12 [2] CRAN (R 4.2.0)
+ scmap                * 1.20.2    2023-01-19 [2] Bioconductor
+ sctransform            0.4.1     2023-10-19 [2] CRAN (R 4.2.0)
+ scuttle                1.8.4     2023-01-19 [2] Bioconductor
+ sessioninfo            1.2.3     2025-02-05 [2] CRAN (R 4.2.2)
+ Seurat               * 5.0.1     2023-11-17 [2] CRAN (R 4.2.0)
+ SeuratObject         * 5.0.1     2023-11-17 [2] CRAN (R 4.2.0)
+ shape                  1.4.6.1   2024-02-23 [2] CRAN (R 4.2.2)
+ shiny                  1.8.1.1   2024-04-02 [2] CRAN (R 4.2.2)
+ SingleCellExperiment * 1.20.1    2023-03-17 [2] Bioconductor
+ sna                    2.7-2     2023-12-06 [2] CRAN (R 4.2.0)
+ sp                   * 2.1-2     2023-11-26 [2] CRAN (R 4.2.0)
+ spam                   2.10-0    2023-10-23 [2] CRAN (R 4.2.0)
+ sparseMatrixStats      1.10.0    2022-11-01 [2] Bioconductor
+ spatstat.data          3.0-4     2024-01-15 [2] CRAN (R 4.2.2)
+ spatstat.explore       3.2-5     2023-10-22 [2] CRAN (R 4.2.0)
+ spatstat.geom          3.2-7     2023-10-20 [2] CRAN (R 4.2.0)
+ spatstat.random        3.2-2     2023-11-29 [2] CRAN (R 4.2.0)
+ spatstat.sparse        3.0-3     2023-10-24 [2] CRAN (R 4.2.0)
+ spatstat.utils         3.0-4     2023-10-24 [2] CRAN (R 4.2.0)
+ statnet.common         4.9.0     2023-05-24 [2] CRAN (R 4.2.0)
+ stringi                1.8.3     2023-12-11 [2] CRAN (R 4.2.0)
+ stringr              * 1.5.2     2025-09-08 [2] CRAN (R 4.2.2)
+ SummarizedExperiment * 1.28.0    2022-11-01 [2] Bioconductor
+ survival               3.5-7     2023-08-14 [2] CRAN (R 4.2.0)
+ svglite                2.1.3     2023-12-08 [2] CRAN (R 4.2.0)
+ systemfonts            1.0.5     2023-10-09 [2] CRAN (R 4.2.0)
+ tensor                 1.5.1     2025-06-17 [2] CRAN (R 4.2.2)
+ tibble                 3.2.1     2023-03-20 [2] CRAN (R 4.2.0)
+ tidyr                  1.3.1     2024-01-24 [2] CRAN (R 4.2.2)
+ tidyselect             1.2.1     2024-03-11 [2] CRAN (R 4.2.2)
+ tidyverse              2.0.0     2023-02-22 [2] CRAN (R 4.2.0)
+ utf8                   1.2.4     2023-10-22 [2] CRAN (R 4.2.0)
+ uwot                   0.1.16    2023-06-29 [2] CRAN (R 4.2.0)
+ vctrs                  0.6.5     2023-12-01 [2] CRAN (R 4.2.0)
+ vipor                  0.4.7     2023-12-18 [2] CRAN (R 4.2.0)
+ viridis              * 0.6.5     2024-01-29 [2] CRAN (R 4.2.2)
+ viridisLite          * 0.4.2     2023-05-02 [2] CRAN (R 4.2.0)
+ withr                  3.0.2     2024-10-28 [2] CRAN (R 4.2.2)
+ xtable                 1.8-4     2019-04-21 [2] CRAN (R 4.2.0)
+ XVector                0.38.0    2022-11-01 [2] Bioconductor
+ zlibbioc               1.44.0    2022-11-01 [2] Bioconductor
+ zoo                    1.8-12    2023-04-13 [2] CRAN (R 4.2.0)
+
+ [1] /Users/briancgibbs/Library/R/x86_64/4.2/library
+ [2] /Library/Frameworks/R.framework/Versions/4.2/Resources/library
+ * ── Packages attached to the search path.
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
