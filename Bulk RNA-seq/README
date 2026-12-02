@@ -1,5 +1,43 @@
+Data Overview
+
 Raw fastq files, and count table can be find at GSE337461
-## Software Environment for Bulkseq analysis
+The complete bulk RNA-seq dataset contains samples from both control gastruloids and D-gastruloids (designated as DISS in the analysis scripts and data files). 
+However, the bulk RNA-seq analyses presented in this manuscript focus exclusively on D-gastruloid samples.
+
+The D-gastruloid dataset comprises two cell populations, GFP-positive (GFP+) and GFP-negative (GFP−). 
+Population-specific analyses were performed separately for GFP+ and GFP− samples.
+##################################################################################################
+
+File Description
+
+Analysis script
+  Gastruloid_bulkseq_Github.Rmd: R Markdown script for bulk RNA-seq data analysis and visualization.
+
+Complete dataset (control and D-gastruloids)
+  all_dds.RData: DESeqDataSet object containing both control gastruloid and D-gastruloid samples.
+  all_vsd.RData: Variance-stabilized expression data for the complete dataset.
+
+D-gastruloid dataset (DISS)
+  DISS_dds.RData: DESeqDataSet object containing all D-gastruloid samples, including both GFP+ and GFP− populations.
+  DISS_vsd.RData: Variance-stabilized expression data for all D-gastruloid samples.
+
+GFP-positive population
+  DISS_GFPpos_dds.RData: DESeqDataSet object for the GFP+ population of D-gastruloids.
+  DISS_GFPpos_vsd.RData: Variance-stabilized expression data for the GFP+ population.
+
+GFP-negative population
+  DISS_GFPneg_dds.RData: DESeqDataSet object for the GFP− population of D-gastruloids.
+  DISS_GFPneg_vsd.RData: Variance-stabilized expression data for the GFP− population.
+##################################################################################################
+Data Processing and Analysis
+
+The dds files contain DESeqDataSet objects, including count data and associated sample metadata, used for differential gene expression analysis.
+The vsd files contain variance-stabilized expression data generated using the variance stabilizing transformation (VST) implemented in DESeq2 and were used for downstream visualization and exploratory analyses.
+VST was performed independently for each dataset (all, DISS, DISS_GFPpos, and DISS_GFPneg), rather than by subsetting the variance-stabilized expression matrix of the complete dataset.
+The complete dataset is provided for completeness and reproducibility, although only D-gastruloid samples were used in the bulk RNA-seq analyses presented in this manuscript.
+
+##################################################################################################
+Software Environment for Bulkseq analysis are listed below
 
 ─ Session info ──────────────────────────────────────────────────────────────────────────────────────
  setting  value
