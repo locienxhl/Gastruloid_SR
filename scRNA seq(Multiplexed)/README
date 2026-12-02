@@ -1,5 +1,13 @@
-Raw fastq files, demultiplexed, alighed reads, and processed RData can be find at GSE339108
-## Software Environment - scRNA seq
+Analysis Code
+
+The R Markdown (.Rmd) file contains the code used for single-cell RNA-seq data processing, downstream analysis, and visualization presented in this manuscript.
+################################################################################################################
+Data Avaiability
+
+Raw fastq files, demultiplexed, alighed reads, and processed RData have been deposited in the NCBI Gene Expression Omnibus (GEO) under accession number GSE339108
+The corresponding data files can be downloaded directly from GEO and are therefore not duplicated in this repository.
+################################################################################################################
+Software Environment - scRNA seq
 
 ─ Session info ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  setting  value
